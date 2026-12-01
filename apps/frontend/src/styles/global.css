@@ -112,6 +112,7 @@
 
 @import "./animations.css";
 @import "./glass.css";
+@import "./christmas.css";
 
 /* Safe area padding for notch / home indicator (iPhone X+) */
 .pb-safe {

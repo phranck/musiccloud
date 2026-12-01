@@ -1,0 +1,161 @@
+/* Christmas decoration of the landing page's search pill (ChristmasPillDecoration).
+   Night and day blend with `--g-dayness` (0 night, 1 day), which the night sky
+   publishes on the root element: by night the bulbs glow through a screen blend,
+   by day that glow vanishes against the bright sky, so an opaque halo, a golden
+   rim and glints take over. */
+
+.mc-xmas-layer {
+  transition: opacity 300ms ease-out;
+}
+
+.mc-xmas-hidden {
+  opacity: 0;
+}
+
+/* The garland is thousands of needle strokes. Its own compositor layer keeps the
+   blinking lights on the lively layer from repainting it. */
+.mc-xmas-still {
+  will-change: transform;
+}
+
+.mc-xmas-greens {
+  filter: drop-shadow(0 3px 2.5px rgb(0 0 0 / 0.55));
+}
+
+.mc-xmas-candle {
+  filter: drop-shadow(0 3px 3px rgb(0 0 0 / 0.45));
+}
+
+.mc-xmas-star {
+  filter: drop-shadow(0 0 4px rgb(255 200 90 / 0.55));
+}
+
+.mc-xmas-bow {
+  filter: drop-shadow(0 2px 2px rgb(0 0 0 / 0.5));
+}
+
+.mc-xmas-glow {
+  mix-blend-mode: screen;
+  animation: mc-xmas-glowpulse 1.7s ease-in-out infinite;
+}
+
+.mc-xmas-night {
+  fill-opacity: calc(1 - var(--g-dayness, 0));
+}
+
+.mc-xmas-day-halo {
+  mix-blend-mode: normal;
+  transform-box: fill-box;
+  transform-origin: center;
+  transform: scale(1.25);
+  fill-opacity: var(--g-dayness, 0);
+}
+
+.mc-xmas-bulb {
+  animation: mc-xmas-twinkle 2.6s ease-in-out infinite;
+}
+
+.mc-xmas-bulb-glass {
+  fill: #fff4cf;
+  stroke: #ffb000;
+  stroke-width: 0.9;
+  stroke-opacity: var(--g-dayness, 0);
+}
+
+.mc-xmas-flare {
+  opacity: 0;
+  transform-box: fill-box;
+  transform-origin: center;
+  filter: drop-shadow(0 0 2px rgb(255 190 60 / 0.9));
+  animation: mc-xmas-flare 3.2s ease-in-out infinite;
+}
+
+.mc-xmas-swing {
+  transform-box: view-box;
+  animation: mc-xmas-swing 3.4s ease-in-out infinite;
+}
+
+.mc-xmas-flame {
+  transform-box: fill-box;
+  transform-origin: 50% 100%;
+  animation: mc-xmas-flicker 1s ease-in-out infinite;
+}
+
+/* By day a bulb blinks deeper, so the blinking still reads against the bright sky. */
+@keyframes mc-xmas-twinkle {
+  0%,
+  100% {
+    opacity: 1;
+  }
+  50% {
+    opacity: calc(0.3 - 0.1 * var(--g-dayness, 0));
+  }
+}
+
+@keyframes mc-xmas-glowpulse {
+  0%,
+  100% {
+    opacity: 0.95;
+  }
+  50% {
+    opacity: 0.7;
+  }
+}
+
+/* The glint only shows by day; at night its peak opacity is 0. */
+@keyframes mc-xmas-flare {
+  0%,
+  62%,
+  100% {
+    opacity: 0;
+    transform: scale(0.3) rotate(0deg);
+  }
+  76% {
+    opacity: var(--g-dayness, 0);
+    transform: scale(1.2) rotate(25deg);
+  }
+}
+
+@keyframes mc-xmas-swing {
+  0%,
+  100% {
+    transform: rotate(-7deg);
+  }
+  50% {
+    transform: rotate(7deg);
+  }
+}
+
+@keyframes mc-xmas-flicker {
+  0% {
+    transform: scale(1, 1) skewX(0deg);
+  }
+  20% {
+    transform: scale(0.93, 1.07) skewX(2.5deg);
+  }
+  45% {
+    transform: scale(1.04, 0.95) skewX(-2deg);
+  }
+  70% {
+    transform: scale(0.96, 1.05) skewX(1.2deg);
+  }
+  100% {
+    transform: scale(1, 1) skewX(0deg);
+  }
+}
+
+/* Under reduced motion the decoration is a still picture: nothing blinks,
+   flickers, swings or glints. */
+@media (prefers-reduced-motion: reduce) {
+  .mc-xmas-glow,
+  .mc-xmas-bulb,
+  .mc-xmas-flare,
+  .mc-xmas-swing,
+  .mc-xmas-flame {
+    animation: none;
+  }
+
+  .mc-xmas-layer {
+    transition: none;
+  }
+}

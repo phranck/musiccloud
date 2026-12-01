@@ -1,5 +1,7 @@
 import type { NavItem } from "@musiccloud/shared";
 import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { CandleHeadroom, HangingStarRoom } from "@/components/christmas/ChristmasRoom";
+import { ChristmasSky } from "@/components/christmas/ChristmasSky";
 import { CcShareResult } from "@/components/landing/CcShareResult";
 import { HeroInput } from "@/components/landing/HeroInput";
 import { LandingLogoBlock } from "@/components/landing/LandingLogoBlock";
@@ -15,6 +17,7 @@ import { DialogProvider } from "@/context/DialogContext";
 import { discoveryCopy } from "@/copy/discovery";
 import { landingCopy } from "@/copy/landing";
 import { useAppState } from "@/hooks/useAppState";
+import { useChristmasHero } from "@/hooks/useChristmasHero";
 import { useDeferredResultReveal } from "@/hooks/useDeferredResultReveal";
 import { useGenreSearchParam } from "@/hooks/useGenreSearchParam";
 import { useHeroFieldFlip } from "@/hooks/useHeroFieldFlip";
@@ -34,6 +37,7 @@ import { getResolveMode, subscribeResolveMode } from "@/lib/resolve/resolveMode"
 import { buildActiveShareSelection } from "@/lib/share/share-view";
 import type { SupportPromptSlotData } from "@/lib/support/support-prompts";
 import { AppStateType, type CcResult, InputState, ResolveMode } from "@/lib/types/app";
+import { cn } from "@/lib/utils";
 
 // Lazy-loaded panels — only pulled into the bundle when the user needs them.
 // Fallback is `null` because each is only rendered behind a visibility flag anyway.
@@ -135,6 +139,8 @@ function LandingPageInner({
   // Memoized so a stable element identity reaches HeroInput's `leadingControl`.
   const heroLeadingControl = useMemo(() => (showCompact ? undefined : <ResolveModeSwitcher />), [showCompact]);
 
+  const christmas = useChristmasHero(showCompact);
+
   const baseInputState: InputState =
     isDisambiguating || isClearing || isGenreBrowsing || isGenreSearching
       ? InputState.Idle
@@ -204,8 +210,14 @@ function LandingPageInner({
   return (
     <>
       <LandingPageErrorAlert message={errorMessage} onDismiss={handleClear} />
+      {christmas.isSeason && <ChristmasSky />}
 
-      <div className="flex-1 flex flex-col items-center px-4 transition-colors duration-700 relative">
+      <div
+        className={cn(
+          "flex-1 flex flex-col items-center px-4 transition-colors duration-700 relative",
+          christmas.pageClassName,
+        )}
+      >
         <div
           className={`flex-1 flex flex-col items-center w-full ${
             isSharePageView || isCcResultView ? "justify-start pt-content-safe pb-12" : "justify-center"
@@ -239,6 +251,8 @@ function LandingPageInner({
             <>
               <LandingLogoBlock isReturning={isReturning} showCompact={showCompact} />
 
+              {christmas.showsRoom && <CandleHeadroom />}
+
               <div ref={searchFieldRef} data-resolve-mode={mode} className="w-full flex items-center justify-center">
                 <HeroInput
                   value={inputValue}
@@ -250,10 +264,13 @@ function LandingPageInner({
                   state={discExitPending ? InputState.Loading : inputState}
                   compact={showCompact}
                   leadingControl={heroLeadingControl}
+                  decoration={christmas.decoration}
                   requestDiscExit={discExitPending}
                   onLoadingExitComplete={handleLoadingExitComplete}
                 />
               </div>
+
+              {christmas.showsRoom && <HangingStarRoom />}
 
               {!showCompact && supportPrompts && <LandingSupportPrompt supportPrompts={supportPrompts} />}
 
