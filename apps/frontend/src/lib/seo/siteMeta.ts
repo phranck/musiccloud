@@ -4,7 +4,7 @@
  */
 
 import { SITE_ORIGIN } from "@musiccloud/shared";
-import { litAdventCandles } from "@/lib/season/christmasSeason";
+import { ADVENT_CANDLE_COUNT, litAdventCandles } from "@/lib/season/christmasSeason";
 
 /** The site's name, as `og:site_name` and the suffix of every page title carry it: `musiccloud`. */
 export const SITE_NAME = "musiccloud";
@@ -39,21 +39,39 @@ const PLAIN_SHARE_IMAGE: SiteShareImage = {
   alt: "musiccloud - Share music across every platform",
 };
 
-/**
- * The site's picture in the Christmas season: the landing page at night with
- * the search field in its garland, the four Advent candles burning and snow
- * falling, 1200 by 630 pixels.
- */
-const WINTER_SHARE_IMAGE: SiteShareImage = {
-  url: `${SITE_ORIGIN.site}/og/musiccloud-winter.jpg`,
-  width: 1200,
-  height: 630,
-  alt: "musiccloud - Share music across every platform, with the search field dressed for Christmas",
-};
+/** Width of the winter pictures in pixels. */
+const WINTER_SHARE_IMAGE_WIDTH = 1200;
+
+/** Height of the winter pictures in pixels. */
+const WINTER_SHARE_IMAGE_HEIGHT = 630;
 
 /**
- * The picture a shared link to the site unfolds into on a date: the winter
- * picture from the first Advent Sunday to 6 January, the plain one otherwise.
+ * The site's picture in the Christmas season with a given number of burning
+ * Advent candles: the landing page at night with the search field in its
+ * garland and snow falling. Each count has its own file, so a preview that
+ * caches by address picks up the next candle.
+ *
+ * @param litCandles - The number of burning candles, `1` to {@link ADVENT_CANDLE_COUNT}.
+ * @returns The picture with that many candles burning.
+ */
+function winterShareImage(litCandles: number): SiteShareImage {
+  return {
+    url: `${SITE_ORIGIN.site}/og/musiccloud-winter-${litCandles}.jpg`,
+    width: WINTER_SHARE_IMAGE_WIDTH,
+    height: WINTER_SHARE_IMAGE_HEIGHT,
+    alt: `musiccloud - Share music across every platform, with the search field dressed for Christmas and ${litCandles} of ${ADVENT_CANDLE_COUNT} Advent candles burning`,
+  };
+}
+
+/** The winter pictures, keyed by the number of burning Advent candles they show. */
+const WINTER_SHARE_IMAGES: ReadonlyMap<number, SiteShareImage> = new Map(
+  Array.from({ length: ADVENT_CANDLE_COUNT }, (_, index) => [index + 1, winterShareImage(index + 1)] as const),
+);
+
+/**
+ * The picture a shared link to the site unfolds into on a date: from the
+ * first Advent Sunday to 6 January the winter picture with as many burning
+ * candles as the landing page shows that day, the plain one otherwise.
  *
  * The pages call it per request, so the picture changes with the season
  * without a deploy. The date is read in the server's time zone, because a
@@ -63,5 +81,5 @@ const WINTER_SHARE_IMAGE: SiteShareImage = {
  * @returns The picture for that date.
  */
 export function siteShareImage(date: Date): SiteShareImage {
-  return litAdventCandles(date) > 0 ? WINTER_SHARE_IMAGE : PLAIN_SHARE_IMAGE;
+  return WINTER_SHARE_IMAGES.get(litAdventCandles(date)) ?? PLAIN_SHARE_IMAGE;
 }
