@@ -6,7 +6,7 @@ import { PageOverlayIsland } from "@/components/layout/PageOverlayIsland";
 import SocialMeta from "@/components/seo/SocialMeta.astro";
 import BaseLayout from "@/layouts/BaseLayout.astro";
 import { SHARE_REDIRECT_SCRIPT } from "@/lib/inline-scripts";
-import { SITE_DESCRIPTION, SITE_NAME, SITE_SHARE_IMAGE } from "@/lib/seo/siteMeta";
+import { SITE_DESCRIPTION, SITE_NAME, siteShareImage } from "@/lib/seo/siteMeta";
 import { loadSupportPrompts } from "@/lib/support/support-prompts";
 
 // Independent calls, requested together: the first byte waits for the slowest
@@ -38,7 +38,7 @@ const ccExampleShortId = ccRandomExample?.shortId ?? null;
       "name": "musiccloud",
       "description": "Share music across every platform",
       "url": SITE_ORIGIN.site,
-      "image": SITE_SHARE_IMAGE.url,
+      "image": siteShareImage(new Date()).url,
       "applicationCategory": "MusicApplication",
       "operatingSystem": "Web",
       "offers": { "@type": "Offer", "price": "0", "priceCurrency": "USD" }

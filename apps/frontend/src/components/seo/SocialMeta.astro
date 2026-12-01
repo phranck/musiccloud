@@ -5,10 +5,11 @@
  *
  * Every page of this kind draws the same large card with the site's own
  * picture, so the picture and the card's shape are fixed here and only the
- * words and the address vary. Share pages write their own tags, because theirs
- * describe a track, an album or an artist.
+ * words and the address vary. The picture follows the season of the request
+ * date. Share pages write their own tags, because theirs describe a track, an
+ * album or an artist.
  */
-import { SITE_LOCALE, SITE_NAME, SITE_SHARE_IMAGE } from "@/lib/seo/siteMeta";
+import { SITE_LOCALE, SITE_NAME, siteShareImage } from "@/lib/seo/siteMeta";
 
 /** Props of the social tags. */
 interface Props {
@@ -21,6 +22,8 @@ interface Props {
 }
 
 const { title, description, url } = Astro.props;
+/** The site's picture for the date of this request. */
+const shareImage = siteShareImage(new Date());
 ---
 
 <meta property="og:type" content="website" />
@@ -28,13 +31,13 @@ const { title, description, url } = Astro.props;
 <meta property="og:description" content={description} />
 <meta property="og:url" content={url} />
 <meta property="og:site_name" content={SITE_NAME} />
-<meta property="og:image" content={SITE_SHARE_IMAGE.url} />
-<meta property="og:image:width" content={String(SITE_SHARE_IMAGE.width)} />
-<meta property="og:image:height" content={String(SITE_SHARE_IMAGE.height)} />
-<meta property="og:image:alt" content={SITE_SHARE_IMAGE.alt} />
+<meta property="og:image" content={shareImage.url} />
+<meta property="og:image:width" content={String(shareImage.width)} />
+<meta property="og:image:height" content={String(shareImage.height)} />
+<meta property="og:image:alt" content={shareImage.alt} />
 <meta property="og:locale" content={SITE_LOCALE} />
 
 <meta name="twitter:card" content="summary_large_image" />
 <meta name="twitter:title" content={title} />
 <meta name="twitter:description" content={description} />
-<meta name="twitter:image" content={SITE_SHARE_IMAGE.url} />
+<meta name="twitter:image" content={shareImage.url} />

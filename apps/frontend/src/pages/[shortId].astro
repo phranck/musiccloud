@@ -26,7 +26,7 @@ import { shareCopy } from "@/copy/share";
 import { SHARE_MEDIA_VIEW_SCRIPT } from "@/lib/inline-scripts";
 import { isBot } from "@/lib/isBot";
 import { describeContentPage } from "@/lib/seo/pageDescription";
-import { SITE_NAME, SITE_SHARE_IMAGE } from "@/lib/seo/siteMeta";
+import { SITE_NAME, siteShareImage } from "@/lib/seo/siteMeta";
 import { resolveShortRouteResults } from "@/lib/share/short-route-result";
 import { loadSupportPrompts } from "@/lib/support/support-prompts";
 import {
@@ -161,7 +161,7 @@ const exampleShortId = overlayMode ? ((await fetchRandomExample(clientIp))?.shor
         "name": contentPage.title,
         "description": contentPageDescription,
         "url": contentPageUrl,
-        "image": SITE_SHARE_IMAGE.url,
+        "image": siteShareImage(new Date()).url,
         "isPartOf": { "@type": "WebSite", "name": SITE_NAME, "url": SITE_ORIGIN.site },
       })} />
     </Fragment>
