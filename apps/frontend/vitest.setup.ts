@@ -55,15 +55,21 @@ if (!("ResizeObserver" in globalThis)) {
 // instance.
 expect.extend(matchers);
 
-// Types: the entry augments `Assertion` in module "vitest", but vitest 4 only
-// RE-exports that interface from `@vitest/expect`, so the augmentation never
-// merges. Vitest ≥ 3.2 designates the `Matchers` interface as the extension
-// point; mirroring jest-dom's own augmentation onto it makes the matchers
-// type-check (this file is part of the project's TS program, so the
-// augmentation applies to all test files).
+// Types: the entry augments `Assertion` in module "vitest", which does not
+// merge into the interface vitest checks matchers against. Vitest designates
+// the `Matchers` interface as the extension point; mirroring jest-dom's
+// matchers onto it makes them type-check (this file is part of the project's
+// TS program, so the augmentation applies to all test files).
 declare module "vitest" {
-  // Declaration merging requires the exact type parameters of the original
-  // `Matchers<T = any>` in @vitest/expect — `unknown` would be a TS2428.
-  // biome-ignore lint/suspicious/noExplicitAny: see above
-  interface Matchers<T = any> extends TestingLibraryMatchers<unknown, T> {}
+  /**
+   * The jest-dom matchers on every vitest assertion.
+   *
+   * Declaration merging requires the exact type parameters of vitest's own
+   * `Matchers`, or TypeScript reports TS2428. `R` is what a matcher returns:
+   * `void` on a plain assertion, `Promise<void>` through `.resolves` or
+   * `.rejects`. `T` is the received value's type, which jest-dom's matchers
+   * do not use.
+   */
+  interface Matchers<R extends void | Promise<void> = void | Promise<void>, T = unknown>
+    extends TestingLibraryMatchers<unknown, R> {}
 }
