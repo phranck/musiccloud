@@ -1,16 +1,5 @@
 import type { NavItem } from "@musiccloud/shared";
-import {
-  lazy,
-  type MouseEvent,
-  Suspense,
-  useCallback,
-  useEffect,
-  useEffectEvent,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
 import { CcShareResult } from "@/components/landing/CcShareResult";
 import { HeroInput } from "@/components/landing/HeroInput";
 import { LandingLogoBlock } from "@/components/landing/LandingLogoBlock";
@@ -29,6 +18,7 @@ import { useAppState } from "@/hooks/useAppState";
 import { useDeferredResultReveal } from "@/hooks/useDeferredResultReveal";
 import { useGenreSearchParam } from "@/hooks/useGenreSearchParam";
 import { useHeroFieldFlip } from "@/hooks/useHeroFieldFlip";
+import { useResultExit } from "@/hooks/useResultExit";
 import { useSearchFieldReturn } from "@/hooks/useSearchFieldReturn";
 import { useToast } from "@/hooks/useToast";
 import { genreSignal, sendMusicSignal } from "@/lib/analytics/umami";
@@ -183,44 +173,20 @@ function LandingPageInner({
     if (focusGenreResults) genreSearchRef.current?.focus();
   }, [focusGenreResults]);
 
-  const beginShareExit = useCallback(() => {
-    try {
-      window.sessionStorage.setItem("mc:focusHero", "1");
-    } catch {
-      // sessionStorage can be unavailable in private or locked-down contexts.
-    }
-    setInputValue("");
-    handleClear();
-  }, [handleClear]);
+  // Creative-Commons result: a self-contained state branch (no `active`,
+  // no `resolved`) carrying just the CC track. Rendered through its own
+  // single-column view, sharing the result-page framing (top-aligned, logo
+  // home link) with the commercial share view.
+  const ccActive: CcResult | null = state.type === AppStateType.CcResult ? state.ccActive : null;
+  const isCcResultView = ccActive !== null;
 
-  const handleShareLogoClick = useCallback(
-    (event: MouseEvent<HTMLAnchorElement>) => {
-      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-      event.preventDefault();
-      beginShareExit();
-    },
-    [beginShareExit],
-  );
-
-  const handleEscapeKey = useEffectEvent((e: KeyboardEvent) => {
-    if (e.key !== "Escape" || !showCompact) return;
-    e.preventDefault();
-    if (active || isCcResultView) {
-      beginShareExit();
-      return;
-    }
-    armFieldReturn();
-    setInputValue("");
-    handleClear();
+  const { handleShareLogoClick, returnToField } = useResultExit({
+    showCompact,
+    showsResult: !!active || isCcResultView,
+    armFieldReturn,
+    resetInput: resetInputValue,
+    clearSearch: handleClear,
   });
-
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      handleEscapeKey(e);
-    };
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, []);
 
   useEffect(() => {
     if (state.type !== AppStateType.Loading) return;
@@ -234,13 +200,6 @@ function LandingPageInner({
 
   const { activeShareView, activeShareConfig, activeArtistName } = buildActiveShareSelection(resolved, active);
   const isSharePageView = !!(activeShareConfig && active && !discExitPending);
-
-  // Creative-Commons result: a self-contained state branch (no `active`,
-  // no `resolved`) carrying just the CC track. Rendered through its own
-  // single-column view, sharing the result-page framing (top-aligned, logo
-  // home link) with the commercial share view.
-  const ccActive: CcResult | null = state.type === AppStateType.CcResult ? state.ccActive : null;
-  const isCcResultView = ccActive !== null;
 
   return (
     <>
@@ -285,11 +244,7 @@ function LandingPageInner({
                   value={inputValue}
                   onChange={setInputValue}
                   onSubmit={handleSubmit}
-                  onClear={() => {
-                    armFieldReturn();
-                    setInputValue("");
-                    handleClear();
-                  }}
+                  onClear={returnToField}
                   onFocus={() => setIsFocused(true)}
                   onBlur={() => setIsFocused(false)}
                   state={discExitPending ? InputState.Loading : inputState}
