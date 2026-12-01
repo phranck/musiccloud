@@ -31,6 +31,14 @@ interface HeroInputProps {
    */
   leadingControl?: ReactNode;
   /**
+   * Optional decoration laid around the pill, such as the Christmas garland.
+   * It renders inside the pill's positioned wrapper before the pill, so an
+   * absolutely positioned layer without a z-index paints behind the glass and
+   * a layer with `z-[1]` paints in front of it. The decoration must ignore the
+   * pointer itself. Absent by default.
+   */
+  decoration?: ReactNode;
+  /**
    * When true, the parent is holding the result reveal and asks the spinning
    * disc to slide out to the right. {@link HeroInputProps.onLoadingExitComplete}
    * fires once it is fully gone (and never fires under reduced motion, where the
@@ -52,6 +60,7 @@ export function HeroInput({
   compact = false,
   songName,
   leadingControl,
+  decoration,
   requestDiscExit = false,
   onLoadingExitComplete,
 }: HeroInputProps) {
@@ -159,6 +168,7 @@ export function HeroInput({
           surface whose tile boundary shows as a lighter rectangle in the frost.
           Dropping the clip removes it; the pill's children are inset, so nothing
           overflows the rounded shape. */}
+      {decoration}
       <EmbossedCard radius="9999px" className="overflow-visible">
         <RecessedCard className={cn(recessedControlInsetClassName, "hero-field", "flex items-center")}>
           {leadingControl && <div className="flex-shrink-0 flex items-center pl-1.5">{leadingControl}</div>}

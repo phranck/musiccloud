@@ -1,16 +1,7 @@
 import type { NavItem } from "@musiccloud/shared";
-import {
-  lazy,
-  type MouseEvent,
-  Suspense,
-  useCallback,
-  useEffect,
-  useEffectEvent,
-  useMemo,
-  useRef,
-  useState,
-  useSyncExternalStore,
-} from "react";
+import { lazy, Suspense, useCallback, useEffect, useMemo, useRef, useState, useSyncExternalStore } from "react";
+import { CandleHeadroom, HangingStarRoom } from "@/components/christmas/ChristmasRoom";
+import { ChristmasSky } from "@/components/christmas/ChristmasSky";
 import { CcShareResult } from "@/components/landing/CcShareResult";
 import { HeroInput } from "@/components/landing/HeroInput";
 import { LandingLogoBlock } from "@/components/landing/LandingLogoBlock";
@@ -26,9 +17,11 @@ import { DialogProvider } from "@/context/DialogContext";
 import { discoveryCopy } from "@/copy/discovery";
 import { landingCopy } from "@/copy/landing";
 import { useAppState } from "@/hooks/useAppState";
+import { useChristmasHero } from "@/hooks/useChristmasHero";
 import { useDeferredResultReveal } from "@/hooks/useDeferredResultReveal";
 import { useGenreSearchParam } from "@/hooks/useGenreSearchParam";
 import { useHeroFieldFlip } from "@/hooks/useHeroFieldFlip";
+import { useResultExit } from "@/hooks/useResultExit";
 import { useSearchFieldReturn } from "@/hooks/useSearchFieldReturn";
 import { useToast } from "@/hooks/useToast";
 import { genreSignal, sendMusicSignal } from "@/lib/analytics/umami";
@@ -44,6 +37,7 @@ import { getResolveMode, subscribeResolveMode } from "@/lib/resolve/resolveMode"
 import { buildActiveShareSelection } from "@/lib/share/share-view";
 import type { SupportPromptSlotData } from "@/lib/support/support-prompts";
 import { AppStateType, type CcResult, InputState, ResolveMode } from "@/lib/types/app";
+import { cn } from "@/lib/utils";
 
 // Lazy-loaded panels — only pulled into the bundle when the user needs them.
 // Fallback is `null` because each is only rendered behind a visibility flag anyway.
@@ -145,6 +139,8 @@ function LandingPageInner({
   // Memoized so a stable element identity reaches HeroInput's `leadingControl`.
   const heroLeadingControl = useMemo(() => (showCompact ? undefined : <ResolveModeSwitcher />), [showCompact]);
 
+  const christmas = useChristmasHero(showCompact);
+
   const baseInputState: InputState =
     isDisambiguating || isClearing || isGenreBrowsing || isGenreSearching
       ? InputState.Idle
@@ -183,44 +179,20 @@ function LandingPageInner({
     if (focusGenreResults) genreSearchRef.current?.focus();
   }, [focusGenreResults]);
 
-  const beginShareExit = useCallback(() => {
-    try {
-      window.sessionStorage.setItem("mc:focusHero", "1");
-    } catch {
-      // sessionStorage can be unavailable in private or locked-down contexts.
-    }
-    setInputValue("");
-    handleClear();
-  }, [handleClear]);
+  // Creative-Commons result: a self-contained state branch (no `active`,
+  // no `resolved`) carrying just the CC track. Rendered through its own
+  // single-column view, sharing the result-page framing (top-aligned, logo
+  // home link) with the commercial share view.
+  const ccActive: CcResult | null = state.type === AppStateType.CcResult ? state.ccActive : null;
+  const isCcResultView = ccActive !== null;
 
-  const handleShareLogoClick = useCallback(
-    (event: MouseEvent<HTMLAnchorElement>) => {
-      if (event.button !== 0 || event.metaKey || event.ctrlKey || event.shiftKey || event.altKey) return;
-      event.preventDefault();
-      beginShareExit();
-    },
-    [beginShareExit],
-  );
-
-  const handleEscapeKey = useEffectEvent((e: KeyboardEvent) => {
-    if (e.key !== "Escape" || !showCompact) return;
-    e.preventDefault();
-    if (active || isCcResultView) {
-      beginShareExit();
-      return;
-    }
-    armFieldReturn();
-    setInputValue("");
-    handleClear();
+  const { handleShareLogoClick, returnToField } = useResultExit({
+    showCompact,
+    showsResult: !!active || isCcResultView,
+    armFieldReturn,
+    resetInput: resetInputValue,
+    clearSearch: handleClear,
   });
-
-  useEffect(() => {
-    const onKeyDown = (e: KeyboardEvent) => {
-      handleEscapeKey(e);
-    };
-    document.addEventListener("keydown", onKeyDown);
-    return () => document.removeEventListener("keydown", onKeyDown);
-  }, []);
 
   useEffect(() => {
     if (state.type !== AppStateType.Loading) return;
@@ -235,18 +207,17 @@ function LandingPageInner({
   const { activeShareView, activeShareConfig, activeArtistName } = buildActiveShareSelection(resolved, active);
   const isSharePageView = !!(activeShareConfig && active && !discExitPending);
 
-  // Creative-Commons result: a self-contained state branch (no `active`,
-  // no `resolved`) carrying just the CC track. Rendered through its own
-  // single-column view, sharing the result-page framing (top-aligned, logo
-  // home link) with the commercial share view.
-  const ccActive: CcResult | null = state.type === AppStateType.CcResult ? state.ccActive : null;
-  const isCcResultView = ccActive !== null;
-
   return (
     <>
       <LandingPageErrorAlert message={errorMessage} onDismiss={handleClear} />
+      {christmas.isSeason && <ChristmasSky />}
 
-      <div className="flex-1 flex flex-col items-center px-4 transition-colors duration-700 relative">
+      <div
+        className={cn(
+          "flex-1 flex flex-col items-center px-4 transition-colors duration-700 relative",
+          christmas.pageClassName,
+        )}
+      >
         <div
           className={`flex-1 flex flex-col items-center w-full ${
             isSharePageView || isCcResultView ? "justify-start pt-content-safe pb-12" : "justify-center"
@@ -280,25 +251,26 @@ function LandingPageInner({
             <>
               <LandingLogoBlock isReturning={isReturning} showCompact={showCompact} />
 
+              {christmas.showsRoom && <CandleHeadroom />}
+
               <div ref={searchFieldRef} data-resolve-mode={mode} className="w-full flex items-center justify-center">
                 <HeroInput
                   value={inputValue}
                   onChange={setInputValue}
                   onSubmit={handleSubmit}
-                  onClear={() => {
-                    armFieldReturn();
-                    setInputValue("");
-                    handleClear();
-                  }}
+                  onClear={returnToField}
                   onFocus={() => setIsFocused(true)}
                   onBlur={() => setIsFocused(false)}
                   state={discExitPending ? InputState.Loading : inputState}
                   compact={showCompact}
                   leadingControl={heroLeadingControl}
+                  decoration={christmas.decoration}
                   requestDiscExit={discExitPending}
                   onLoadingExitComplete={handleLoadingExitComplete}
                 />
               </div>
+
+              {christmas.showsRoom && <HangingStarRoom />}
 
               {!showCompact && supportPrompts && <LandingSupportPrompt supportPrompts={supportPrompts} />}
 

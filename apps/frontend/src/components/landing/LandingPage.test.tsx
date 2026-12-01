@@ -42,6 +42,20 @@ vi.mock("@/lib/preload/resultRuntime", () => ({
   preloadResolveResultRuntime: vi.fn(),
 }));
 
+/**
+ * The page's Christmas season, set per test. `0` (out of season) keeps the
+ * page's layout independent of the day the suite runs on.
+ */
+const season = vi.hoisted(() => ({ litCandles: 0 }));
+
+vi.mock("@/hooks/useChristmasSeason", () => ({ useChristmasSeason: () => season.litCandles }));
+
+// jsdom has no 2D canvas; the snow's drawing is not part of the page wiring.
+vi.mock("@/components/christmas/ChristmasSky", () => ({ ChristmasSky: () => <div data-testid="christmas-sky" /> }));
+
+/** The class that fades a Christmas decoration layer out. */
+const DECORATION_HIDDEN_CLASS = "mc-xmas-hidden";
+
 const TRACK_RESOLVE_RESPONSE = {
   type: "track",
   track: {
@@ -141,6 +155,7 @@ afterEach(() => {
   // unmounts the tree (idempotent next to the useGSAP unmount reverts).
   gsap.globalTimeline.getChildren(true, true, true).forEach((animation) => animation.kill());
   window.matchMedia = originalMatchMedia;
+  season.litCandles = 0;
   vi.unstubAllGlobals();
   vi.restoreAllMocks();
 });
@@ -290,5 +305,32 @@ describe("LandingPage support prompt placement", () => {
     await screen.findByText("cancel-disambiguation");
 
     expect(drawnPrompt()).toBeNull();
+  });
+});
+
+describe("LandingPage in the Christmas season", () => {
+  it("decorates the pill and lets it snow, and fades the decoration out once a search ran", async () => {
+    season.litCandles = 1;
+    mockResolveFetch({ status: "disambiguation", candidates: [{ id: "c1" }] });
+    const { container } = render(<LandingPage />);
+
+    const layers = () => [...container.querySelectorAll("svg.mc-xmas-layer")];
+    expect(layers()).toHaveLength(3);
+    expect(layers().some((layer) => layer.classList.contains(DECORATION_HIDDEN_CLASS))).toBe(false);
+    expect(screen.getByTestId("christmas-sky")).toBeInTheDocument();
+
+    await submitQuery("ambiguous query");
+    await screen.findByText("cancel-disambiguation");
+
+    expect(layers().every((layer) => layer.classList.contains(DECORATION_HIDDEN_CLASS))).toBe(true);
+    expect(screen.getByTestId("christmas-sky")).toBeInTheDocument();
+  });
+
+  it("leaves the pill bare and the sky clear out of season", () => {
+    mockResolveFetch({});
+    const { container } = render(<LandingPage />);
+
+    expect(container.querySelector("svg.mc-xmas-layer")).toBeNull();
+    expect(screen.queryByTestId("christmas-sky")).toBeNull();
   });
 });
