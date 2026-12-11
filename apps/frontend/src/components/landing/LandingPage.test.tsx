@@ -2,6 +2,7 @@ import { type PublicSupportPrompt, SUPPORT_PROMPT_LIMIT_DEFAULTS } from "@musicc
 import { act, fireEvent, render, screen, waitFor } from "@testing-library/react";
 import gsap from "gsap";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { ARRIVAL_CLASS, ROOM_OPENING_CLASS } from "@/components/christmas/seasonArrival";
 import { LandingPage } from "@/components/landing/LandingPage";
 import { createLocalStorageMock } from "@/test/localStorageMock";
 
@@ -324,6 +325,34 @@ describe("LandingPage in the Christmas season", () => {
 
     expect(layers().every((layer) => layer.classList.contains(DECORATION_HIDDEN_CLASS))).toBe(true);
     expect(screen.getByTestId("christmas-sky")).toBeInTheDocument();
+  });
+
+  it("opens the room around the pill and fades the decoration in when the season arrives after the first render", () => {
+    mockResolveFetch({});
+    const { container, rerender } = render(<LandingPage />);
+    expect(container.querySelector(`.${ROOM_OPENING_CLASS}`)).toBeNull();
+
+    season.litCandles = 1;
+    rerender(<LandingPage />);
+
+    expect(container.querySelectorAll(`.${ROOM_OPENING_CLASS}`)).toHaveLength(2);
+    const layers = [...container.querySelectorAll("svg.mc-xmas-layer")];
+    expect(layers.every((layer) => layer.classList.contains(ARRIVAL_CLASS))).toBe(true);
+
+    act(() => {
+      layers[0].dispatchEvent(new Event("animationend", { bubbles: true }));
+    });
+    expect(container.querySelector(`.${ROOM_OPENING_CLASS}`)).toBeNull();
+    expect(container.querySelector(`svg.${ARRIVAL_CLASS}`)).toBeNull();
+  });
+
+  it("shows the room and the decoration at once on a page that renders in season", () => {
+    season.litCandles = 1;
+    mockResolveFetch({});
+    const { container } = render(<LandingPage />);
+
+    expect(container.querySelector(`.${ROOM_OPENING_CLASS}`)).toBeNull();
+    expect(container.querySelector(`svg.${ARRIVAL_CLASS}`)).toBeNull();
   });
 
   it("leaves the pill bare and the sky clear out of season", () => {

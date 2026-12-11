@@ -1,4 +1,4 @@
-import { useId, useLayoutEffect, useMemo, useRef, useState } from "react";
+import { type AnimationEvent, useId, useLayoutEffect, useMemo, useRef, useState } from "react";
 import { cn } from "@/lib/utils";
 import { type AdventCandle, buildAdventCandles, CANDLE_BODY_OVERLAP, CANDLE_WIDTH } from "./adventCandleGeometry";
 import {
@@ -11,6 +11,7 @@ import {
   HANGING_STARS,
   starPoints,
 } from "./garlandGeometry";
+import { ARRIVAL_CLASS } from "./seasonArrival";
 
 /** Props of {@link ChristmasPillDecoration}. */
 export interface ChristmasPillDecorationProps {
@@ -18,6 +19,14 @@ export interface ChristmasPillDecorationProps {
   litCandles: number;
   /** Fades the decoration out, for the compact pill. Default `false`. */
   hidden?: boolean;
+  /**
+   * Whether the decoration fades in as the season arrives on a page that
+   * already stands, `true` for that arrival only. `false`, the default, shows
+   * it at once. A hidden decoration does not fade in, so `hidden` wins.
+   */
+  arriving?: boolean;
+  /** Called once the arrival fade has finished, so the page can end the arrival. Absent by default. */
+  onArrived?: () => void;
 }
 
 /** The pill's measured size in pixels. */
@@ -448,9 +457,15 @@ function HangingStar({
  * Every layer ignores the pointer and is hidden from assistive technology,
  * so the field, the mode switch and the submit button stay fully usable.
  * The garland is rebuilt only when the pill's size settles, and not at all
- * while `hidden` fades it out.
+ * while `hidden` fades it out. While `arriving`, every layer fades in, and the
+ * candlelight layer reports the end of its own fade through `onArrived`.
  */
-export function ChristmasPillDecoration({ litCandles, hidden = false }: ChristmasPillDecorationProps) {
+export function ChristmasPillDecoration({
+  litCandles,
+  hidden = false,
+  arriving = false,
+  onArrived,
+}: ChristmasPillDecorationProps) {
   const id = svgSafeId(useId());
   const { ref, size } = useSettledSize(hidden);
   const garland = useMemo(() => (size ? buildGarland(size.width, size.height) : null), [size]);
@@ -458,11 +473,17 @@ export function ChristmasPillDecoration({ litCandles, hidden = false }: Christma
   const layerClassName = cn(
     "mc-xmas-layer pointer-events-none absolute inset-0 h-full w-full overflow-visible",
     hidden && "mc-xmas-hidden",
+    arriving && !hidden && ARRIVAL_CLASS,
   );
+  // The glows inside the layer pulse forever and never end, so an ended
+  // animation on the layer itself is the arrival fade.
+  const handleAnimationEnd = (event: AnimationEvent<SVGSVGElement>) => {
+    if (event.target === event.currentTarget) onArrived?.();
+  };
 
   return (
     <>
-      <svg ref={ref} aria-hidden="true" className={layerClassName}>
+      <svg ref={ref} aria-hidden="true" className={layerClassName} onAnimationEnd={handleAnimationEnd}>
         <Gradients id={`${id}-back`} />
         {candles.map(
           (candle) =>
