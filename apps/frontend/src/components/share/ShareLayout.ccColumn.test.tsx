@@ -1,6 +1,7 @@
 import type { ArtistInfoResponse } from "@musiccloud/shared";
 import { fireEvent, render, screen, waitFor } from "@testing-library/react";
 import type { ReactNode } from "react";
+import { renderToString } from "react-dom/server";
 import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
 import { ShareLayout } from "@/components/share/ShareLayout";
 import { MediaCardContentTypeValue, type ShareContentConfiguration } from "@/lib/types/media-card";
@@ -93,6 +94,18 @@ afterEach(() => {
 });
 
 describe("ShareLayout on a Creative Commons artist page", () => {
+  /**
+   * The pre-built column is known before the first render, so the server
+   * markup already holds it and the desktop grid never glides into place.
+   */
+  it("renders the pre-built column in the server markup", () => {
+    const html = renderToString(
+      <ShareLayout config={ARTIST_PAGE_CONFIG} artistName="Juanitos" artistData={ARTIST_COLUMN} animated={false} />,
+    );
+
+    expect(html).toContain('data-testid="popular-track"');
+  });
+
   /**
    * The artist page opens with a pre-built column and no `ccJamendoArtistId`.
    * A clicked popular track carries one, which raises the loading status, so

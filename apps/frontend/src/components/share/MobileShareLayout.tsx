@@ -30,6 +30,8 @@ export interface MobileShareLayoutProps {
   previewStatus: AudioStatus | null;
   /** Current cover/turntable visual mode. */
   shareMediaView: ShareMediaView;
+  /** Whether the artist-info button is shown. `false` once a load settled without info. */
+  showArtistButton: boolean;
 }
 
 /**
@@ -53,6 +55,7 @@ export function MobileShareLayout({
   onPreviewStatusChange,
   previewStatus,
   shareMediaView,
+  showArtistButton,
 }: MobileShareLayoutProps) {
   return (
     <div className="block min-[1080px]:hidden">
@@ -71,24 +74,26 @@ export function MobileShareLayout({
           <CcInfoCard content={config.ccInfoContent} animated={animated} />
         </div>
       )}
-      <div className="mt-3 flex justify-center px-3">
-        <EmbossedButton
-          as="button"
-          type="button"
-          onClick={onOpenSheet}
-          className="flex min-h-[48px] w-[calc((100%-0.125rem)/2-var(--mc-recessed-control-inset))] items-center justify-center gap-3 px-3 text-base text-text-primary max-[389px]:min-h-[40px] max-[389px]:gap-1.5 max-[389px]:px-2 max-[389px]:text-[13px] max-[389px]:font-normal min-[390px]:font-medium"
-          style={
-            {
-              "--mc-recessed-control-inset": recessedControlInset,
-              "--neu-radius-base": raisedControlRadius,
-              "--neu-radius-sm": raisedControlRadius,
-            } as CSSProperties
-          }
-        >
-          <MicrophoneStageIcon className="size-6 flex-shrink-0 max-[389px]:size-5" weight="duotone" />
-          <span className="truncate leading-none">{label}</span>
-        </EmbossedButton>
-      </div>
+      {showArtistButton && (
+        <div className="mt-3 flex justify-center px-3">
+          <EmbossedButton
+            as="button"
+            type="button"
+            onClick={onOpenSheet}
+            className="flex min-h-[48px] w-[calc((100%-0.125rem)/2-var(--mc-recessed-control-inset))] items-center justify-center gap-3 px-3 text-base text-text-primary max-[389px]:min-h-[40px] max-[389px]:gap-1.5 max-[389px]:px-2 max-[389px]:text-[13px] max-[389px]:font-normal min-[390px]:font-medium"
+            style={
+              {
+                "--mc-recessed-control-inset": recessedControlInset,
+                "--neu-radius-base": raisedControlRadius,
+                "--neu-radius-sm": raisedControlRadius,
+              } as CSSProperties
+            }
+          >
+            <MicrophoneStageIcon className="size-6 flex-shrink-0 max-[389px]:size-5" weight="duotone" />
+            <span className="truncate leading-none">{label}</span>
+          </EmbossedButton>
+        </div>
+      )}
     </div>
   );
 }

@@ -1,4 +1,5 @@
 import type { ArtistInfoResponse } from "@musiccloud/shared";
+import { isArtistColumnShown } from "@/components/artist/artistInfoContent";
 import type {
   ArtistCardLabels,
   ArtistInfoStatus,
@@ -54,7 +55,9 @@ export interface DesktopShareLayoutProps {
 /**
  * Desktop/tablet share layout: a two-column result grid with the media summary
  * card, the services card and, for a Creative Commons track, the CC card on the
- * left, and the animated artist column on the right.
+ * left, and the animated artist column on the right. The artist column joins
+ * only once there is something to show (see {@link isArtistColumnShown}), and
+ * until then the left column stands alone, centered.
  *
  * Rendered only on wide viewports (the grid's responsive container handles the
  * breakpoint); the mobile counterpart is {@link MobileShareLayout}.
@@ -98,17 +101,19 @@ export function DesktopShareLayout({
         </div>
       }
       right={
-        <AnimatedArtistColumn
-          artistData={artistData}
-          artistLoadStatus={artistLoadStatus}
-          isLoading={isLoading}
-          labels={labels}
-          nowPlaying={nowPlaying}
-          onArtistResolveStart={onArtistResolveStart}
-          onTrackResolve={onTrackResolve}
-          userRegion={userRegion}
-          widthPx={ARTIST_W}
-        />
+        isArtistColumnShown(artistData, artistLoadStatus) ? (
+          <AnimatedArtistColumn
+            artistData={artistData}
+            artistLoadStatus={artistLoadStatus}
+            isLoading={isLoading}
+            labels={labels}
+            nowPlaying={nowPlaying}
+            onArtistResolveStart={onArtistResolveStart}
+            onTrackResolve={onTrackResolve}
+            userRegion={userRegion}
+            widthPx={ARTIST_W}
+          />
+        ) : null
       }
     />
   );

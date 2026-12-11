@@ -53,6 +53,36 @@ export function hasArtistInfoContent(data: ArtistInfoResponse | null): boolean {
 }
 
 /**
+ * Whether the desktop artist column is on screen.
+ *
+ * Whether an artist has info is only known once its load settles, so the
+ * column stays away while a first load runs and for an artist without info.
+ * A refetch keeps the column while the previous artist's content is still
+ * shown, and a failed load keeps it for its error notice.
+ *
+ * @param data - The artist-info payload, or `null` when none has arrived.
+ * @param status - The current load status.
+ * @returns `true` when the column has content or an error to show.
+ */
+export function isArtistColumnShown(data: ArtistInfoResponse | null, status: ArtistInfoStatus): boolean {
+  return hasArtistInfoContent(data) || status === "error";
+}
+
+/**
+ * Whether the mobile button that opens the artist sheet is on screen.
+ *
+ * The button stays while a load runs, because the sheet shows its progress,
+ * and goes once a load has settled without info, because the sheet would
+ * only say so.
+ *
+ * @param status - The current load status.
+ * @returns `false` only for a settled load without info.
+ */
+export function isArtistSheetButtonShown(status: ArtistInfoStatus): boolean {
+  return status !== "empty";
+}
+
+/**
  * The load status a card works with when its owner may not have passed one.
  *
  * A status from the hook wins. Without one, a running load is `loading`, and a

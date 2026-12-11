@@ -149,6 +149,7 @@ function initialShareUiState({
   };
 }
 
+import { isArtistSheetButtonShown } from "@/components/artist/artistInfoContent";
 import type { ArtistCardLabels } from "@/components/artist/artistPanelTypes";
 import { buildNowPlayingTrack } from "@/components/artist/nowPlayingTrack";
 import { AudioStatus } from "@/components/audio/AudioStatus";
@@ -698,6 +699,7 @@ function ShareLayoutInner({
             onPreviewStatusChange={handlePreviewStatusChange}
             previewStatus={previewStatus}
             shareMediaView={shareMediaView}
+            showArtistButton={isArtistSheetButtonShown(artistLoadStatus)}
           />
         )}
         {mounted &&

@@ -75,8 +75,9 @@ vi.mock("@/hooks/useArtistInfo", async (importOriginal) => {
   const actual = await importOriginal<typeof import("@/hooks/useArtistInfo")>();
   return {
     ...actual,
+    // A ready column has content; the desktop layout shows none without it.
     useArtistInfo: () => ({
-      artistData: null,
+      artistData: { artistName: "", topTracks: [], profile: {}, events: [], similarArtistTracks: [] },
       errorCode: null,
       isLoading: false,
       status: actual.ArtistLoadStatus.Ready,

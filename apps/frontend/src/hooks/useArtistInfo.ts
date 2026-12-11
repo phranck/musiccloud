@@ -130,18 +130,24 @@ export function useArtistInfo({
   ccJamendoArtistId,
   onFetchSettled,
 }: UseArtistInfoOptions): UseArtistInfoResult {
-  // A prefetch that has already answered seeds the state, so the column mounts
-  // with its content: no loading render, no status change, and no Flip of a
-  // skeleton nobody saw in the frames that reveal the result.
+  // Data that is already known seeds the state, so the column mounts with its
+  // content from the first render, SSR included: a caller-supplied column (CC)
+  // or a prefetch that has already answered. The desktop grid then starts in
+  // its final layout instead of gliding into it.
   const [state, dispatch] = useReducer(artistReducer, null, () => {
-    const prefetched =
-      skipArtistFetch || ccJamendoArtistId ? null : takeSettledArtistInfo(artistName, userRegion, context);
-    return prefetched
-      ? artistReducer(INITIAL_ARTIST_STATE, { type: ArtistActionType.Done, data: prefetched })
+    const seeded = skipArtistFetch
+      ? (artistDataProp ?? null)
+      : ccJamendoArtistId
+        ? null
+        : takeSettledArtistInfo(artistName, userRegion, context);
+    return skipArtistFetch || seeded
+      ? artistReducer(INITIAL_ARTIST_STATE, { type: ArtistActionType.Done, data: seeded })
       : INITIAL_ARTIST_STATE;
   });
-  // Read on the first render only: a seeded state needs no first fetch.
-  const skipFirstFetchRef = useRef(state.status !== ArtistLoadStatus.Loading);
+  // Read on the first render only: a prefetch-seeded state needs no first
+  // fetch. A caller-supplied seed never fetches anyway, and must not swallow
+  // the fetch a later CC track with its own artist id starts.
+  const skipFirstFetchRef = useRef(!skipArtistFetch && state.status !== ArtistLoadStatus.Loading);
 
   // Kept in a ref so the settle callback never widens the fetch effect's
   // dependency set — the effect must re-run only on the data inputs, exactly as

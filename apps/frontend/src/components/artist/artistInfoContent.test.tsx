@@ -8,6 +8,8 @@ import {
   artistSectionPresence,
   effectiveArtistInfoStatus,
   hasArtistInfoContent,
+  isArtistColumnShown,
+  isArtistSheetButtonShown,
 } from "@/components/artist/artistInfoContent";
 import type { ArtistCardLabels } from "@/components/artist/artistPanelTypes";
 import { AnimatedArtistColumn } from "@/components/share/AnimatedArtistColumn";
@@ -115,6 +117,29 @@ describe("effectiveArtistInfoStatus", () => {
     expect(effectiveArtistInfoStatus(undefined, true, null)).toBe("loading");
     expect(effectiveArtistInfoStatus(undefined, false, PAYLOADS["events only"])).toBe("ready");
     expect(effectiveArtistInfoStatus(undefined, false, PAYLOADS["similar artists without a track only"])).toBe("empty");
+  });
+});
+
+describe("isArtistColumnShown", () => {
+  it("stays away while a first load runs and for an artist without info", () => {
+    expect(isArtistColumnShown(null, "loading")).toBe(false);
+    expect(isArtistColumnShown(EMPTY, "empty")).toBe(false);
+    expect(isArtistColumnShown(PAYLOADS["similar artists without a track only"], "empty")).toBe(false);
+  });
+
+  it("shows content, keeps it through a refetch, and shows a failed load", () => {
+    expect(isArtistColumnShown(PAYLOADS["events only"], "ready")).toBe(true);
+    expect(isArtistColumnShown(PAYLOADS["events only"], "loading")).toBe(true);
+    expect(isArtistColumnShown(null, "error")).toBe(true);
+  });
+});
+
+describe("isArtistSheetButtonShown", () => {
+  it("hides the button only once a load settled without info", () => {
+    expect(isArtistSheetButtonShown("empty")).toBe(false);
+    expect(isArtistSheetButtonShown("loading")).toBe(true);
+    expect(isArtistSheetButtonShown("ready")).toBe(true);
+    expect(isArtistSheetButtonShown("error")).toBe(true);
   });
 });
 

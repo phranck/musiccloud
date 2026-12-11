@@ -17,3 +17,9 @@ const GAP = 24;
 
 /** Total fixed width of the two-column grid (`MEDIA_W + GAP + ARTIST_W`). */
 export const TWO_COLUMN_TOTAL_W = MEDIA_W + GAP + ARTIST_W;
+
+/**
+ * How far the centered media column travels when the artist column joins or
+ * leaves it (px): half of the width the artist column and the gap add.
+ */
+export const COLUMN_SHIFT_W = (GAP + ARTIST_W) / 2;
