@@ -14,10 +14,7 @@ import { buildSimilarSwapKey, buildTracksSwapKey } from "@/components/artist/art
 import { toPopularTrackItems, toSimilarTrackItems } from "@/components/artist/artistTrackItems";
 import { EventsCard } from "@/components/artist/EventsCard";
 import type { NowPlayingTrack } from "@/components/artist/nowPlayingTrack";
-import { SimilarArtistsSkeleton } from "@/components/artist/SimilarArtistsSkeleton";
-import { TracksSkeleton } from "@/components/artist/TracksSkeleton";
 import { artistCopy } from "@/copy/artist";
-import { ArtistLoadStatus } from "@/hooks/useArtistInfo";
 import { CardSignal } from "@/lib/analytics/umami";
 import { animateFlipFrom, type CapturedFlipState, captureFlipState } from "@/lib/motion/flip";
 
@@ -29,11 +26,11 @@ import { animateFlipFrom, type CapturedFlipState, captureFlipState } from "@/lib
 const MOUNT_SNAPSHOT_DELAY_MS = 300;
 
 interface AnimatedArtistColumnProps {
-  /** Latest artist-info payload, or `null` while the client-side fetch is still loading. */
+  /** Latest artist-info payload, or `null` after a failed first load. */
   artistData: ArtistInfoResponse | null;
   /** Load phase of the artist-info fetch; drives both the card content and the flip trigger. */
   artistLoadStatus: ArtistInfoStatus;
-  /** `true` while the fetch is in flight and no data has arrived yet (cards show skeletons). */
+  /** `true` while a refetch runs; the cards blur and spin over their previous content. */
   isLoading: boolean;
   /** The four artist-column section titles, supplied by the presentation owner. */
   labels: ArtistCardLabels;
@@ -51,50 +48,31 @@ interface AnimatedArtistColumnProps {
 
 /**
  * Desktop artist-info column: the four stacked artist cards (profile, popular
- * tracks, events, similar artists) plus a GSAP Flip that softens their
- * skeleton→content transition with a compositor-only glide.
+ * tracks, events, similar artists) plus a GSAP Flip that glides them when a
+ * refetch changes which cards there are.
  *
- * The cards are fetched client-side after the share card has already rendered
- * (`ShareLayout` fires the request post-SSR). When the fetch resolves, each
- * card swaps its fixed-height skeleton for variable-height content — and three
- * of them unmount entirely on empty data (`return null`). In a plain
- * `flex flex-col` that snaps every following card downward/upward, which is
- * the desktop hydration layout shift diagnosed in plan MC-029 Task 1.4.
- *
- * Scope (measured, plan MC-029 Task 2.6): the flip is a motion POLISH — the
- * cards glide instead of snapping — and reduces the shift only marginally
- * (measured CLS 0.0568 → 0.049 on a content-rich artist). It does NOT bring CLS
- * to ~0. A transform-flip masks the MOVEMENT of known elements (the case of
- * Task 2.2's grid reflow and Task 2.4's double-buffer swap); here four cards of
- * unknown, independently-varying height replace fixed skeletons in a vertical
- * stack, which a single flip cannot fully invert. The CLS is pre-existing (not
- * a regression of the GSAP migration — Task 1.4 proved cold-load = SPA). Driving
- * it to ~0 needs space reservation, deliberately out of scope here.
+ * The column is on screen only with content or after a failed first load
+ * (`isArtistColumnShown`), and `TwoColumnResultGrid` fades it in when it
+ * joins. A first load therefore never shows here. A refetch (a row click that
+ * loads another artist) keeps the previous cards blurred until the new payload
+ * arrives, and then cards of a different height replace them, and those that
+ * are empty unmount (`return null`).
  *
  * Animation model (same container-flip as `AnimatedPlatformGrid`, minus the
  * mount entrance):
  * - Every status change captures the just-committed layout into a ref and
  *   animates FROM the previous snapshot: persisting cards glide to their new
  *   spots, entering cards fade+scale in, and the column's own height change is
- *   scale-animated — its layout height changes exactly once at commit, never
+ *   scale-animated. Its layout height changes exactly once at commit, never
  *   per frame (compositor-only, no `height` tween).
- * - The first run only seeds the snapshot and plays NO entrance: the cards are
- *   SSR-rendered and hydrated in place, so an entrance would flicker. The seed
- *   is taken {@link MOUNT_SNAPSHOT_DELAY_MS} after mount, outside the frames of
- *   the result reveal, because capturing forces layouts. This is
- *   the deliberate difference from `AnimatedPlatformGrid`, whose tiles do play
- *   a first-mount entrance.
+ * - The first run only seeds the snapshot and plays no entrance, because the
+ *   grid fades the joining column in, and SSR-rendered cards are hydrated in
+ *   place. The seed is taken {@link MOUNT_SNAPSHOT_DELAY_MS} after mount,
+ *   outside the frames of the reveal, because capturing forces layouts.
  * - Cards unmounted by React (empty sections) cannot be animated out and
  *   simply disappear; the cards below them glide up to close the gap.
- * - Reduced motion: the flip helpers skip every tween — the DOM already shows
- *   the resolved layout after commit (see `lib/motion/flip.ts`).
- *
- * Snapshot freshness: the trigger is `artistLoadStatus`, which does not change
- * during the internal placeholder→skeleton step (`useSkeletonAllowed` in
- * `hooks/useSkeletonAllowed.ts`, 300 ms).
- * That step is shift-free by design — the cards' `min-h` placeholders are sized
- * to the skeleton heights — so the loading snapshot captured after mount stays a
- * faithful "before" for the resolve flip even when the skeleton phase is shown.
+ * - Reduced motion: the flip helpers skip every tween, because the DOM already
+ *   shows the resolved layout after commit (see `lib/motion/flip.ts`).
  */
 export function AnimatedArtistColumn({
   artistData,
@@ -144,20 +122,13 @@ export function AnimatedArtistColumn({
     { scope: columnRef, dependencies: [artistLoadStatus] },
   );
 
-  // Resolve the loading presentation once for the track cards: first load shows
-  // the skeleton, a refetch with data on screen blurs + spins (mirrors the cards'
-  // former internal derivation, now hoisted so they stay pure presentation).
-  const showInitialSkeleton = isLoading && !artistData;
-  const isRefreshing = isLoading && !!artistData;
-  // A failed first load (error with no prior data) would otherwise render four
-  // `null` cards — a completely empty column. Surface a single notice instead so
-  // the column is never blank, whatever the backend latency. A failed *refetch*
-  // keeps its last-known data (see `artistReducer`) and stays on the cards path.
-  const showErrorNotice = artistLoadStatus === ArtistLoadStatus.Error && !artistData;
-
   return (
     <div ref={columnRef} className="flex flex-col gap-6" style={{ width: `${widthPx}px` }}>
-      {showErrorNotice ? (
+      {artistData === null ? (
+        // The column is only on screen without data after a failed first load
+        // (see `isArtistColumnShown`). A single notice keeps it from being blank.
+        // A failed refetch keeps its last-known data (see `artistReducer`) and
+        // stays on the cards path.
         <ArtistCardShell title={labels.popularTracks}>
           <div className="px-3 pt-0 pb-3">
             <ArtistNoticeWell message={artistCopy.error} />
@@ -169,30 +140,24 @@ export function AnimatedArtistColumn({
             title={labels.profile}
             providedBy={labels.profileProvidedBy}
             data={artistData}
-            isLoading={isLoading}
+            isRefreshing={isLoading}
             status={artistLoadStatus}
           />
           <ArtistTrackListCard
             title={labels.popularTracks}
             items={toPopularTrackItems(artistData)}
-            showInitialSkeleton={showInitialSkeleton}
-            isRefreshing={isRefreshing}
-            Skeleton={TracksSkeleton}
+            isRefreshing={isLoading}
             swapKey={buildTracksSwapKey(artistData)}
-            placeholderHeightClass="min-h-[186px]"
             onTrackResolve={onTrackResolve}
             onResolveStart={onArtistResolveStart}
             nowPlaying={nowPlaying}
           />
-          <EventsCard title={labels.events} data={artistData} isLoading={isLoading} userRegion={userRegion} />
+          <EventsCard title={labels.events} data={artistData} isRefreshing={isLoading} userRegion={userRegion} />
           <ArtistTrackListCard
             title={labels.similar}
             items={toSimilarTrackItems(artistData)}
-            showInitialSkeleton={showInitialSkeleton}
-            isRefreshing={isRefreshing}
-            Skeleton={SimilarArtistsSkeleton}
+            isRefreshing={isLoading}
             swapKey={buildSimilarSwapKey(artistData)}
-            placeholderHeightClass="min-h-[205px]"
             cardSignal={CardSignal.SimilarArtist}
             onTrackResolve={onTrackResolve}
             onResolveStart={onArtistResolveStart}

@@ -17,13 +17,14 @@ interface ArtistSectionWellProps {
    * sits on the outer card header — are unaffected.
    */
   headerAddOn?: ReactNode;
-  /** Render the skeleton instead of content during the initial load. */
-  showInitialSkeleton: boolean;
   /**
-   * Skeleton shown during the initial load — passed as a component (not a JSX
-   * element) so it stays render-stable and is instantiated only when needed.
+   * Skeleton shown instead of content during a first load, passed as a
+   * component (not a JSX element) so it stays render-stable and is
+   * instantiated only when needed. Only the mobile card has a first load to
+   * show; the desktop column joins once its content is there. Defaults to
+   * `null`, which shows no skeleton.
    */
-  Skeleton: ComponentType;
+  initialSkeleton?: ComponentType | null;
   /** Whether resolved content exists; gates the content vs. empty (`null`) branch. */
   hasContent: boolean;
   /** `SmoothSwap` identity key for the content; see `artistSwapKeys`. */
@@ -48,8 +49,7 @@ interface ArtistSectionWellProps {
 export function ArtistSectionWell({
   innerTitle,
   headerAddOn,
-  showInitialSkeleton,
-  Skeleton,
+  initialSkeleton: InitialSkeleton = null,
   hasContent,
   swapKey,
   children,
@@ -63,7 +63,11 @@ export function ArtistSectionWell({
         </RecessedCard.Header>
       )}
       <RecessedCard.Body>
-        {showInitialSkeleton ? <Skeleton /> : hasContent ? <SmoothSwap swapKey={swapKey}>{children}</SmoothSwap> : null}
+        {InitialSkeleton ? (
+          <InitialSkeleton />
+        ) : hasContent ? (
+          <SmoothSwap swapKey={swapKey}>{children}</SmoothSwap>
+        ) : null}
       </RecessedCard.Body>
     </RecessedCard>
   );

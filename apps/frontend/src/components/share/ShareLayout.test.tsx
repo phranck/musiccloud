@@ -104,8 +104,9 @@ vi.mock("@/hooks/useArtistInfo", async (importOriginal) => {
     ...actual,
     useArtistInfo: ({ context }: { context: unknown }) => {
       artistInfoLoad.contexts.push(context);
+      // A ready column has content; the desktop layout shows none without it.
       return {
-        artistData: null,
+        artistData: { artistName: "", topTracks: [], profile: {}, events: [], similarArtistTracks: [] },
         errorCode: null,
         isLoading: artistInfoLoad.isLoading,
         status: artistInfoLoad.isLoading ? actual.ArtistLoadStatus.Loading : actual.ArtistLoadStatus.Ready,
