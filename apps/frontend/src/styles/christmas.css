@@ -12,6 +12,33 @@
   opacity: 0;
 }
 
+/* The season arrives right after hydration, when the logo and the pill already
+   stand on the page. The room above and below the pill opens first, so the logo
+   and the content glide apart, and the decoration and the snow fade in while it
+   opens. `useChristmasHero` sets the opening class only for that arrival, so a
+   room that returns with the full pill does not open again under the field's
+   return flip. */
+.mc-xmas-room-opening {
+  animation: mc-xmas-room-open 900ms cubic-bezier(0.65, 0, 0.35, 1);
+}
+
+.mc-xmas-arrive {
+  animation: mc-xmas-arrive 1000ms ease-out 350ms backwards;
+}
+
+/* Only the start is given, so the room grows to the height it carries inline. */
+@keyframes mc-xmas-room-open {
+  from {
+    height: 0;
+  }
+}
+
+@keyframes mc-xmas-arrive {
+  from {
+    opacity: 0;
+  }
+}
+
 /* The garland is thousands of needle strokes. Its own compositor layer keeps the
    blinking lights on the lively layer from repainting it. */
 .mc-xmas-still {
@@ -157,5 +184,16 @@
 
   .mc-xmas-layer {
     transition: none;
+  }
+
+  /* The room opens at once; the decoration still fades in briefly, so its
+     arrival reads as a response rather than a glitch. */
+  .mc-xmas-room-opening {
+    animation: none;
+  }
+
+  .mc-xmas-arrive {
+    animation-duration: 200ms;
+    animation-delay: 0ms;
   }
 }

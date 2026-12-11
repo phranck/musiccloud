@@ -251,7 +251,7 @@ function LandingPageInner({
             <>
               <LandingLogoBlock isReturning={isReturning} showCompact={showCompact} />
 
-              {christmas.showsRoom && <CandleHeadroom />}
+              {christmas.showsRoom && <CandleHeadroom opening={christmas.isArriving} />}
 
               <div ref={searchFieldRef} data-resolve-mode={mode} className="w-full flex items-center justify-center">
                 <HeroInput
@@ -270,7 +270,7 @@ function LandingPageInner({
                 />
               </div>
 
-              {christmas.showsRoom && <HangingStarRoom />}
+              {christmas.showsRoom && <HangingStarRoom opening={christmas.isArriving} />}
 
               {!showCompact && supportPrompts && <LandingSupportPrompt supportPrompts={supportPrompts} />}
 

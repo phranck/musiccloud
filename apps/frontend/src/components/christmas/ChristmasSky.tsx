@@ -1,8 +1,13 @@
 import gsap from "gsap";
 import { useEffect, useRef } from "react";
 import { usePrefersReducedMotion } from "@/components/ui/usePrefersReducedMotion";
+import { cn } from "@/lib/utils";
+import { ARRIVAL_CLASS } from "./seasonArrival";
 import { ShootingStars } from "./shootingStars";
 import { Snowfall } from "./snowfall";
+
+/** Class of the canvas: fixed over the whole viewport behind the content, fading in as the season arrives. */
+const CANVAS_CLASS = cn("pointer-events-none fixed inset-0 -z-[1] h-full w-full", ARRIVAL_CLASS);
 
 /** Highest device pixel ratio the sky is drawn at; finer adds cost without a visible gain on soft flakes. */
 const MAX_PIXEL_RATIO = 2;
@@ -38,7 +43,8 @@ function isNightSky(): boolean {
  * fallback content, so assistive technology has nothing to announce. It
  * draws on GSAP's ticker, the page's one animation clock, and is left empty
  * under reduced motion. Resizing the window resizes the canvas; the snow keeps
- * its flakes and wraps them at the new edges.
+ * its flakes and wraps them at the new edges. The canvas mounts with the
+ * season and fades in together with the pill's decoration.
  */
 export function ChristmasSky() {
   const canvasRef = useRef<HTMLCanvasElement>(null);
@@ -79,5 +85,5 @@ export function ChristmasSky() {
     };
   }, [reducedMotion]);
 
-  return <canvas ref={canvasRef} className="pointer-events-none fixed inset-0 -z-[1] h-full w-full" />;
+  return <canvas ref={canvasRef} className={CANVAS_CLASS} />;
 }
