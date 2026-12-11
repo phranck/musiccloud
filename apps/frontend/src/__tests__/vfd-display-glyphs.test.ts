@@ -1,5 +1,6 @@
 import { describe, expect, it } from "vitest";
 import { glyphPatternKeyFor, isVfdGlyphSupported } from "@/components/ui/VfdGlyphPatterns";
+import { toVfdVisualText } from "@/components/ui/vfdRtlText";
 
 describe("VfdDisplay glyph support", () => {
   it("supports Cyrillic uppercase and lowercase letters for song info text", () => {
@@ -106,6 +107,22 @@ describe("VfdDisplay glyph support", () => {
     };
     for (const [glyph, base] of Object.entries(expectedBase)) {
       expect(glyphPatternKeyFor(glyph), `expected ${glyph} to resolve to ${base}`).toBe(base);
+    }
+  });
+
+  it("renders Persian, Arabic and Hebrew titles without a question-mark fallback", () => {
+    // Real-world trigger: the share page tDWndN9Q showed its Persian title as a
+    // row of question marks because the font had no Arabic letters.
+    const titles = [
+      "این آهنگ قلب ها را تسخیر میکند: عشق دلدار عجب رفتار",
+      "پژواک چشم گوش ذوق ضرب ظهر غم ثبت صلح طلوع خواب",
+      "السلام عليكم ورحمة الله وبركاته",
+      "אבגדהוזחטיךכלםמןנסעףפץצקרשת",
+    ];
+    for (const title of titles) {
+      for (const glyph of Array.from(toVfdVisualText(title).text)) {
+        expect(isVfdGlyphSupported(glyph), `expected ${glyph} from "${title}" to have a VFD glyph`).toBe(true);
+      }
     }
   });
 

@@ -1,7 +1,9 @@
+import { ARABIC_GLYPHS } from "./arabic";
 import { BLANK_GLYPH } from "./blanks";
 import { CONTROL_GLYPHS } from "./control";
 import { CYRILLIC_GLYPHS } from "./cyrillic";
 import { GREEK_GLYPHS } from "./greek";
+import { HEBREW_GLYPHS } from "./hebrew";
 import { LATIN_GLYPHS } from "./latin";
 import { SYMBOL_GLYPHS } from "./symbols";
 
@@ -16,15 +18,18 @@ export { SYMBOL_GLYPHS } from "./symbols";
  * Combined glyph-to-pixel-pattern lookup used by the VFD render pipeline.
  *
  * Built by merging the thematic pattern subsets in a fixed order: symbols
- * first, then Latin, then Cyrillic, then Greek, then the private-use control
- * glyphs. No two subsets currently share a key, so the order only matters as a
- * deterministic tie-breaker in case a future subset adds a colliding entry.
+ * first, then Latin, then Cyrillic, then Greek, then Hebrew, then Arabic with
+ * its shaped forms, then the private-use control glyphs. No two subsets
+ * currently share a key, so the order only matters as a deterministic
+ * tie-breaker in case a future subset adds a colliding entry.
  */
 export const VFD_GLYPH_PATTERNS: Record<string, readonly string[]> = {
   ...SYMBOL_GLYPHS,
   ...LATIN_GLYPHS,
   ...CYRILLIC_GLYPHS,
   ...GREEK_GLYPHS,
+  ...HEBREW_GLYPHS,
+  ...ARABIC_GLYPHS,
   ...CONTROL_GLYPHS,
 };
 

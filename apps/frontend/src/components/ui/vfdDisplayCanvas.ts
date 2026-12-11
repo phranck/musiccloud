@@ -12,6 +12,7 @@ import {
   VfdSectionAlign,
 } from "@/components/ui/VfdDisplayTypes";
 import { EMPTY_CELL, glyphPatternFor, SPECTRUM_GLYPH_LEVELS } from "@/components/ui/VfdGlyphPatterns";
+import { arabicJoinGapMask } from "@/components/ui/VfdGlyphPatterns/arabic";
 import {
   VFD_BAND_HEIGHT,
   VFD_CELL_COLUMNS,
@@ -121,13 +122,15 @@ function glyphCanvasPixelColumns(glyph: string, brightness: VfdBrightness): VfdC
 /**
  * Concatenates several glyph cells into a contiguous pixel-column buffer,
  * inserting an inter-cell spacing column after every cell except the last.
+ * The spacing column stays dark, except on the baseline between two joined
+ * Arabic letters, where it closes the joining stroke.
  * This is the layer that turns "5 cells, 5 glyphs each" into the
  * "5*6-1 = 29 columns" the renderer actually draws.
  */
 function glyphCellsToCanvasPixelColumns(cells: string[], brightness: VfdBrightness): VfdCanvasPixelColumn[] {
   return cells.flatMap((glyph, index) => {
     const columns = glyphCanvasPixelColumns(glyph, brightness);
-    if (index < cells.length - 1) columns.push(blankCanvasColumn(brightness));
+    if (index < cells.length - 1) columns.push({ mask: arabicJoinGapMask(glyph), brightness });
     return columns;
   });
 }
@@ -146,8 +149,10 @@ function contentCanvasPixelColumns(content: string, brightness: VfdBrightness): 
  * Renders a content string into a fixed-width column buffer, applying the
  * section's alignment.
  *
- * The string is clipped to the visible cell count, then padded with empty
- * cells on the appropriate side so the cell array is always exactly
+ * The string is clipped to the visible cell count, keeping the cells where
+ * reading starts: the left end, or the right end for right-to-left text. It
+ * is then padded with empty cells on the appropriate side so the cell
+ * array is always exactly
  * `visibleCells` long before the glyph-to-column expansion runs.
  */
 function layoutStringCanvasPixelColumns(
@@ -155,8 +160,10 @@ function layoutStringCanvasPixelColumns(
   visibleCells: number,
   align: VfdSectionAlign,
   brightness: VfdBrightness,
+  rightToLeft: boolean,
 ): VfdCanvasPixelColumn[] {
-  const chars = content === EMPTY_CELL ? [] : Array.from(content).slice(0, visibleCells);
+  const allChars = content === EMPTY_CELL ? [] : Array.from(content);
+  const chars = rightToLeft ? allChars.slice(-visibleCells) : allChars.slice(0, visibleCells);
   const startIndex =
     align === VfdSectionAlign.Center
       ? Math.max(0, Math.floor((visibleCells - chars.length) / 2))
@@ -233,7 +240,7 @@ function scrolledCanvasPixelColumns(
  * so the canvas pipeline can request the next animation frame.
  */
 function lineCanvasColumns(
-  line: Pick<NormalizedVfdLine, "content" | "sections" | "align" | "marquee" | "brightness">,
+  line: Pick<NormalizedVfdLine, "content" | "sections" | "align" | "marquee" | "brightness" | "rightToLeft">,
   cellCount: number,
   rowIndex: number,
   state: VfdCanvasRenderState,
@@ -260,6 +267,7 @@ function lineCanvasColumns(
     marquee: VfdMarqueeMode | undefined,
     brightness: VfdBrightness,
     marqueeKey: string,
+    rightToLeft: boolean,
   ) => {
     if (typeof content !== "string" || visibleCells <= 0) {
       return blankColumnBuffer(vfdColumnCountForCells(Math.max(1, visibleCells)), brightness);
@@ -271,14 +279,16 @@ function lineCanvasColumns(
       shouldMarquee(content, effectiveMarquee, visibleCells) &&
       contentCanvasPixelColumns(content, brightness).length > vfdColumnCountForCells(visibleCells);
 
-    if (!animateMarquee) return layoutStringCanvasPixelColumns(content, visibleCells, align, brightness);
+    if (!animateMarquee) return layoutStringCanvasPixelColumns(content, visibleCells, align, brightness, rightToLeft);
 
     const sourceColumns = contentCanvasPixelColumns(content, brightness);
     const overflowColumns = Math.max(0, sourceColumns.length - vfdColumnCountForCells(visibleCells));
     touchedMarqueeKeys.add(marqueeKey);
     const marqueeState = marqueeStateFor(state, marqueeKey, now, overflowColumns);
     hasActiveMarquee = true;
-    return scrolledCanvasPixelColumns(content, brightness, visibleCells, marqueeState.offset);
+    // Right-to-left text starts at its right end, so its marquee runs mirrored.
+    const offset = rightToLeft ? overflowColumns - marqueeState.offset : marqueeState.offset;
+    return scrolledCanvasPixelColumns(content, brightness, visibleCells, offset);
   };
 
   if (!line.sections?.length) {
@@ -291,6 +301,7 @@ function lineCanvasColumns(
         line.marquee,
         line.brightness,
         `row:${rowIndex}:${line.content}`,
+        line.rightToLeft,
       ),
     );
     return { columns: rowColumns, hasActiveMarquee, touchedMarqueeKeys };
@@ -315,6 +326,7 @@ function lineCanvasColumns(
           section.marquee,
           brightness,
           `row:${rowIndex}:section:${section.key}:${typeof section.content === "string" ? section.content : sectionIndex}`,
+          section.rightToLeft,
         ),
       );
     }
