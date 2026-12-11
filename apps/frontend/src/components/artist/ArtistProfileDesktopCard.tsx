@@ -2,51 +2,44 @@ import type { ArtistInfoResponse } from "@musiccloud/shared";
 import { ArtistCardShell } from "@/components/artist/ArtistCardShell";
 import { ArtistNoticeWell } from "@/components/artist/ArtistNoticeWell";
 import { ArtistProfileCard } from "@/components/artist/ArtistProfileCard";
-import { artistSectionPresence, effectiveArtistInfoStatus } from "@/components/artist/artistInfoContent";
+import { artistSectionPresence } from "@/components/artist/artistInfoContent";
 import type { ArtistInfoStatus } from "@/components/artist/artistPanelTypes";
 import { SectionCardFooterText } from "@/components/cards/SectionCardFooterText";
 import { artistCopy } from "@/copy/artist";
-import { useSkeletonAllowed } from "@/hooks/useSkeletonAllowed";
+import { ArtistLoadStatus } from "@/hooks/useArtistInfo";
 
 interface ArtistProfileDesktopCardProps {
   /** Card title, supplied by the presentation owner (never hardcoded here). */
   title: string;
   /** Credit footer naming the profile data source (supplied from outside). */
   providedBy: string;
-  data: ArtistInfoResponse | null;
-  isLoading: boolean;
-  status?: ArtistInfoStatus;
+  /** The artist-info payload the column shows. */
+  data: ArtistInfoResponse;
+  /** Blur + spinner while a refetch runs with the previous content still on screen. */
+  isRefreshing: boolean;
+  /** The current load status; an error without a profile shows a notice. */
+  status: ArtistInfoStatus;
 }
 
 /**
  * Desktop artist-info card: the artist's profile (image, genres, bio). Self-hides
- * on an empty profile; shows a notice on an error.
+ * without a profile; shows a notice on an error.
+ *
+ * @param props - {@link ArtistProfileDesktopCardProps}.
  */
 export function ArtistProfileDesktopCard({
   title,
   providedBy,
   data,
-  isLoading,
+  isRefreshing,
   status,
 }: ArtistProfileDesktopCardProps) {
-  const skeletonAllowed = useSkeletonAllowed();
-  const hasProfile = artistSectionPresence(data).profile;
-  const effectiveStatus = effectiveArtistInfoStatus(status, isLoading, data);
-
-  if (isLoading && !data && !skeletonAllowed) {
-    return (
-      <ArtistCardShell title={title}>
-        <div className="min-h-[132px]" aria-hidden="true" />
-      </ArtistCardShell>
-    );
-  }
-
-  if (!isLoading && !hasProfile) {
+  if (!artistSectionPresence(data).profile) {
     // No profile data: an error still surfaces a notice, but a clean empty
     // profile (e.g. a CC artist without Jamendo musicinfo) self-hides so the
     // column shows only its populated cards, matching the
-    // PopularTracks/Events/SimilarArtists self-hide behaviour.
-    if (effectiveStatus !== "error") return null;
+    // PopularTracks/Events/SimilarArtists self-hide behavior.
+    if (status !== ArtistLoadStatus.Error) return null;
     return (
       <ArtistCardShell title={title}>
         <div className="px-3 pt-0 pb-3">
@@ -56,15 +49,14 @@ export function ArtistProfileDesktopCard({
     );
   }
 
-  const showInitialSkeleton = isLoading && !data;
-  const isRefreshing = isLoading && !!data;
-  const footer =
-    !showInitialSkeleton && hasProfile ? <SectionCardFooterText>{providedBy}</SectionCardFooterText> : undefined;
-
   return (
-    <ArtistCardShell title={title} footer={footer} isRefreshing={isRefreshing}>
-      <div className={footer ? "px-3 pt-0 pb-2" : "px-3 pt-0 pb-3"}>
-        <ArtistProfileCard profile={data?.profile} showInitialSkeleton={showInitialSkeleton} />
+    <ArtistCardShell
+      title={title}
+      footer={<SectionCardFooterText>{providedBy}</SectionCardFooterText>}
+      isRefreshing={isRefreshing}
+    >
+      <div className="px-3 pt-0 pb-2">
+        <ArtistProfileCard profile={data.profile} />
       </div>
     </ArtistCardShell>
   );

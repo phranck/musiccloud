@@ -139,8 +139,7 @@ export function ArtistInfoCard({
           <CollapsibleSection visible={showTracks} sectionClass="p-[var(--mc-pad-card,0.75rem)]" disableMobileCollapse>
             <ArtistSectionWell
               innerTitle={labels.popularTracks}
-              showInitialSkeleton={showInitialSkeleton}
-              Skeleton={TracksSkeleton}
+              initialSkeleton={showInitialSkeleton ? TracksSkeleton : null}
               hasContent={presence.popularTracks}
               swapKey={buildTracksSwapKey(data)}
             >
@@ -157,8 +156,7 @@ export function ArtistInfoCard({
           <CollapsibleSection visible={showEvents} sectionClass="p-[var(--mc-pad-card,0.75rem)]" disableMobileCollapse>
             <ArtistSectionWell
               innerTitle={labels.events}
-              showInitialSkeleton={showInitialSkeleton}
-              Skeleton={EventsSkeleton}
+              initialSkeleton={showInitialSkeleton ? EventsSkeleton : null}
               hasContent={presence.events}
               swapKey={buildEventsSwapKey(data)}
             >
@@ -173,8 +171,7 @@ export function ArtistInfoCard({
           <CollapsibleSection visible={showSimilar} sectionClass="p-[var(--mc-pad-card,0.75rem)]" disableMobileCollapse>
             <ArtistSectionWell
               innerTitle={labels.similar}
-              showInitialSkeleton={showInitialSkeleton}
-              Skeleton={SimilarArtistsSkeleton}
+              initialSkeleton={showInitialSkeleton ? SimilarArtistsSkeleton : null}
               hasContent={presence.similarTracks}
               swapKey={buildSimilarSwapKey(data)}
             >

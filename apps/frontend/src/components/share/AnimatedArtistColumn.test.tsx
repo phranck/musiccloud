@@ -20,11 +20,11 @@ import { AnimatedArtistColumn } from "@/components/share/AnimatedArtistColumn";
  * IS asserted here is the component's own flip-trigger logic, using only
  * rect-independent observables:
  *
- * - The column must NOT flip on its initial mount: the cards are SSR-rendered
- *   and hydrated in place, so a mount entrance would flicker (this is the
+ * - The column must NOT flip on its initial mount: the grid fades a joining
+ *   column in, and SSR-rendered cards are hydrated in place (this is the
  *   deliberate deviation from `AnimatedPlatformGrid`, which DOES play a mount
  *   entrance).
- * - A reflow (the async artist-info load resolving) must run a flip. Asserted
+ * - A reflow (a refetch settling with other sections) must run a flip. Asserted
  *   via the entering cards' `onEnter` tween, whose values are fixed
  *   (opacity/scale/y) and therefore observable even at zero rects.
  * - Reduced motion must skip the flip entirely.
@@ -54,6 +54,22 @@ const SETTLED_PROFILE_ONLY_DATA: ArtistInfoResponse = {
   },
   events: [],
   similarArtistTracks: [],
+};
+
+/** The same artist after a refetch that also lists a popular track. */
+const SETTLED_WITH_TRACKS_DATA: ArtistInfoResponse = {
+  ...SETTLED_PROFILE_ONLY_DATA,
+  topTracks: [
+    {
+      title: "Test Track",
+      artists: ["Test Artist"],
+      albumName: "Test Album",
+      artworkUrl: null,
+      durationMs: null,
+      deezerUrl: "https://www.deezer.com/track/1",
+      shortId: null,
+    },
+  ],
 };
 
 /** The column's delay before its first Flip snapshot, in milliseconds. */
@@ -104,7 +120,7 @@ afterEach(() => {
 
 describe("AnimatedArtistColumn flip wiring", () => {
   it("does not flip on initial mount so SSR-hydrated cards never flicker", () => {
-    const { container } = render(columnElement(null, "loading", true));
+    const { container } = render(columnElement(SETTLED_PROFILE_ONLY_DATA, "ready", false));
     const column = container.firstElementChild as HTMLElement;
 
     expect(gsap.getTweensOf(column)).toHaveLength(0);
@@ -128,15 +144,17 @@ describe("AnimatedArtistColumn flip wiring", () => {
   });
 
   it("runs a flip on the column's cards when the artist-info load reflows", () => {
-    // Settled with one visible card (profile), then a fresh load: the three
-    // previously hidden cards re-enter, and the entrance flip animates them.
+    // Settled with one visible card (profile), then a refetch brings popular
+    // tracks: the new card enters, and the entrance flip animates it.
     vi.useFakeTimers();
     const { container, rerender } = render(columnElement(SETTLED_PROFILE_ONLY_DATA, "ready", false));
     const column = container.firstElementChild as HTMLElement;
     vi.advanceTimersByTime(MOUNT_SNAPSHOT_DELAY_MS);
     vi.useRealTimers();
 
-    rerender(columnElement(null, "loading", true));
+    rerender(columnElement(SETTLED_PROFILE_ONLY_DATA, "loading", true));
+
+    rerender(columnElement(SETTLED_WITH_TRACKS_DATA, "ready", false));
 
     expect(gsap.getTweensOf(Array.from(column.children)).length).toBeGreaterThan(0);
   });
@@ -149,7 +167,9 @@ describe("AnimatedArtistColumn flip wiring", () => {
     vi.advanceTimersByTime(MOUNT_SNAPSHOT_DELAY_MS);
     vi.useRealTimers();
 
-    rerender(columnElement(null, "loading", true));
+    rerender(columnElement(SETTLED_PROFILE_ONLY_DATA, "loading", true));
+
+    rerender(columnElement(SETTLED_WITH_TRACKS_DATA, "ready", false));
 
     expect(gsap.getTweensOf(Array.from(column.children))).toHaveLength(0);
   });

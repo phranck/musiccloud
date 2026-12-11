@@ -7,11 +7,22 @@ import { SmoothSwap } from "@/components/ui/SmoothSwap";
 type ArtistProfile = ArtistInfoResponse["profile"];
 
 interface ArtistProfileCardProps {
+  /** The profile to show, or nothing when the payload carries none. */
   profile: ArtistProfile | null | undefined;
-  showInitialSkeleton: boolean;
+  /**
+   * Show the skeleton during a first load. Only the mobile card has one; the
+   * desktop column joins once its content is there. Defaults to `false`.
+   */
+  showInitialSkeleton?: boolean;
 }
 
-export function ArtistProfileCard({ profile, showInitialSkeleton }: ArtistProfileCardProps) {
+/**
+ * The recessed well holding an artist's profile (image, genres, bio), shared by
+ * the desktop and mobile profile cards.
+ *
+ * @param props - {@link ArtistProfileCardProps}.
+ */
+export function ArtistProfileCard({ profile, showInitialSkeleton = false }: ArtistProfileCardProps) {
   const profileSwapKey = profile
     ? [profile.imageUrl, profile.genres.join("|"), profile.bioSummary ?? ""].join("::")
     : "profile-empty";
