@@ -69,6 +69,14 @@ describe("toVfdVisualText", () => {
     const persian = toVfdVisualText("سلام").text;
     expect(toVfdVisualText("سلام 3:27").text).toBe(`3:27 ${persian}`);
     expect(toVfdVisualText("سلام ۱۹۹۰-۲۰۰۰").text).toBe(`۱۹۹۰-۲۰۰۰ ${persian}`);
+    expect(toVfdVisualText("سلام ۳٫۵").text).toBe(`۳٫۵ ${persian}`);
+    expect(toVfdVisualText("سلام ۱٬۰۰۰").text).toBe(`۱٬۰۰۰ ${persian}`);
+  });
+
+  it("draws Arabic punctuation as it is, without mirroring it", () => {
+    const persian = toVfdVisualText("سلام").text;
+    expect(toVfdVisualText("سلام؟").text).toBe(`؟${persian}`);
+    expect(toVfdVisualText("سلام، سلام").text).toBe(`${persian} ،${persian}`);
   });
 
   it("places a number after Persian text before a following Latin word", () => {

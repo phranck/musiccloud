@@ -132,6 +132,12 @@ describe("VfdDisplay glyph support", () => {
     }
   });
 
+  it("draws the Arabic comma, semicolon, question mark and number separators with a glyph of their own", () => {
+    for (const glyph of Array.from("،؛؟٫٬")) {
+      expect(glyphPatternKeyFor(glyph), `expected ${glyph} to resolve to its own glyph`).toBe(glyph);
+    }
+  });
+
   it("keeps unknown glyphs on the fallback path", () => {
     expect(isVfdGlyphSupported("🪩")).toBe(false);
   });

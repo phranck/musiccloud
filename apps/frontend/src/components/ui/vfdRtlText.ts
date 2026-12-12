@@ -34,9 +34,10 @@ const DIGIT = /\p{Nd}/u;
 
 /**
  * Signs that stay part of a number when they stand between two digits, as
- * the `:` in `3:27`, the `.` in `2.5` or the `-` in `1990-2000`.
+ * the `:` in `3:27`, the `.` in `2.5`, the `-` in `1990-2000`, the Arabic
+ * decimal separator in `۳٫۵` and the Arabic thousands separator in `۱٬۰۰۰`.
  */
-const NUMBER_SEPARATOR = /[.,:/+-]/u;
+const NUMBER_SEPARATOR = /[.,:/+\-٫٬]/u;
 
 /**
  * Marks the matrix does not draw: the Hebrew points and cantillation, and the
