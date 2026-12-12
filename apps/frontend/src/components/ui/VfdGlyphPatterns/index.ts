@@ -1,5 +1,6 @@
 import { ARABIC_GLYPHS } from "./arabic";
 import { ARABIC_DIGIT_GLYPHS } from "./arabicDigits";
+import { ARABIC_PUNCTUATION_GLYPHS } from "./arabicPunctuation";
 import { BLANK_GLYPH } from "./blanks";
 import { CONTROL_GLYPHS } from "./control";
 import { CYRILLIC_GLYPHS } from "./cyrillic";
@@ -20,10 +21,10 @@ export { SYMBOL_GLYPHS } from "./symbols";
  *
  * Built by merging the thematic pattern subsets in a fixed order: symbols
  * first, then Latin, then Cyrillic, then Greek, then Hebrew, then Arabic with
- * its shaped forms, then the Persian and Arabic-Indic digits, then the
- * private-use control glyphs. No two subsets
- * currently share a key, so the order only matters as a deterministic
- * tie-breaker in case a future subset adds a colliding entry.
+ * its shaped forms, then the Persian and Arabic-Indic digits, then the Arabic
+ * punctuation, then the private-use control glyphs. No two subsets currently
+ * share a key, so the order only matters as a deterministic tie-breaker in
+ * case a future subset adds a colliding entry.
  */
 export const VFD_GLYPH_PATTERNS: Record<string, readonly string[]> = {
   ...SYMBOL_GLYPHS,
@@ -33,6 +34,7 @@ export const VFD_GLYPH_PATTERNS: Record<string, readonly string[]> = {
   ...HEBREW_GLYPHS,
   ...ARABIC_GLYPHS,
   ...ARABIC_DIGIT_GLYPHS,
+  ...ARABIC_PUNCTUATION_GLYPHS,
   ...CONTROL_GLYPHS,
 };
 
