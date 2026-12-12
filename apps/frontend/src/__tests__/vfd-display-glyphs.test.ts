@@ -126,6 +126,12 @@ describe("VfdDisplay glyph support", () => {
     }
   });
 
+  it("draws every Persian and Arabic-Indic digit with a glyph of its own", () => {
+    for (const glyph of Array.from("۰۱۲۳۴۵۶۷۸۹٠١٢٣٤٥٦٧٨٩")) {
+      expect(glyphPatternKeyFor(glyph), `expected ${glyph} to resolve to its own glyph`).toBe(glyph);
+    }
+  });
+
   it("keeps unknown glyphs on the fallback path", () => {
     expect(isVfdGlyphSupported("🪩")).toBe(false);
   });
