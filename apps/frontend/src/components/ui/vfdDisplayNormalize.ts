@@ -11,6 +11,7 @@ import {
 } from "@/components/ui/VfdDisplayTypes";
 import { EMPTY_CELL } from "@/components/ui/VfdGlyphPatterns";
 import { normalizePositiveInteger } from "@/components/ui/vfdDisplayGeometry";
+import { toVfdVisualText } from "@/components/ui/vfdRtlText";
 
 /**
  * Returns the rendered character count of string content, excluding the
@@ -38,6 +39,29 @@ function sectionKeyFor(index: number, section: VfdDisplaySection): string {
 }
 
 /**
+ * Puts string content into the order and the shapes the matrix draws, and
+ * resolves its alignment for its reading direction.
+ *
+ * `Left` aligns to where the text starts, so text that reads from right to
+ * left is placed at the right edge instead. `Center` and `Right` stay as they
+ * are. Content that is not a string passes through unchanged.
+ *
+ * @param content The section or row content as the caller passed it.
+ * @param align The alignment the caller asked for, after defaults.
+ * @returns The content to draw, the alignment to draw it with, and whether it
+ *   reads from right to left, which makes its marquee start at the right end.
+ */
+function drawnContent(
+  content: ReactNode,
+  align: VfdSectionAlign,
+): { content: ReactNode; align: VfdSectionAlign; rightToLeft: boolean } {
+  if (typeof content !== "string") return { content, align, rightToLeft: false };
+  const visual = toVfdVisualText(content);
+  const startAlign = visual.rightToLeft && align === VfdSectionAlign.Left ? VfdSectionAlign.Right : align;
+  return { content: visual.text, align: startAlign, rightToLeft: visual.rightToLeft };
+}
+
+/**
  * Applies defaults to every section in a row, producing the
  * {@link NormalizedVfdSection} shape that the render pipeline assumes.
  *
@@ -50,10 +74,12 @@ function sectionKeyFor(index: number, section: VfdDisplaySection): string {
 function normalizeSections(sections: VfdDisplaySection[] | undefined): NormalizedVfdSection[] | undefined {
   if (!sections || sections.length === 0) return undefined;
   return sections.map((section, index) => ({
-    content: section.content || EMPTY_CELL,
+    ...drawnContent(
+      section.content || EMPTY_CELL,
+      section.align ?? (index === 0 ? VfdSectionAlign.Left : VfdSectionAlign.Right),
+    ),
     key: sectionKeyFor(index, section),
     cells: section.cells ?? (index === 0 ? VfdSectionCells.Fill : VfdSectionCells.Auto),
-    align: section.align ?? (index === 0 ? VfdSectionAlign.Left : VfdSectionAlign.Right),
     marquee: section.marquee,
     brightness: section.brightness,
     className: section.className,
@@ -151,11 +177,10 @@ export function normalizeLine(index: number, line: VfdDisplayLine | undefined): 
   const sections = normalizeSections(safeLine.sections);
   return {
     rowKey: `vfd-row-${index}`,
-    content,
+    ...drawnContent(content, safeLine.align ?? VfdSectionAlign.Left),
     sections,
     contentKey: lineKeyFor(index, { ...safeLine, content }),
     brightness: safeLine.brightness ?? VfdBrightness.Normal,
-    align: safeLine.align ?? VfdSectionAlign.Left,
     marquee: safeLine.marquee,
     transition: safeLine.transition ?? VfdContentTransition.Slide,
     scrollOutOverlay: line?.scrollOutOverlay,

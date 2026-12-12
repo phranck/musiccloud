@@ -9,7 +9,13 @@ export const VfdBrightness = {
 } as const;
 export type VfdBrightness = (typeof VfdBrightness)[keyof typeof VfdBrightness];
 
-/** Horizontal alignment inside an already allocated integer glyph-cell range. */
+/**
+ * Horizontal alignment inside an already allocated integer glyph-cell range.
+ *
+ * `Left` aligns to where the text starts: text that reads from right to left,
+ * such as a Persian or Hebrew title, is placed at the right edge instead.
+ * `Center` and `Right` apply to every script alike.
+ */
 export const VfdSectionAlign = {
   Left: "left",
   Center: "center",
@@ -316,6 +322,8 @@ export interface VfdDisplayHandle {
  * caller-facing {@link VfdDisplaySection}.
  */
 export interface NormalizedVfdSection extends Required<Pick<VfdDisplaySection, "content" | "align">> {
+  /** Whether the content reads from right to left, so its marquee starts at the right end. */
+  rightToLeft: boolean;
   key: string;
   cells: VfdSectionCells;
   marquee?: VfdMarqueeMode;
@@ -332,6 +340,8 @@ export interface NormalizedVfdLine {
   sections?: NormalizedVfdSection[];
   brightness: VfdBrightness;
   align: VfdSectionAlign;
+  /** Whether the row content reads from right to left, so its marquee starts at the right end. */
+  rightToLeft: boolean;
   marquee?: VfdMarqueeMode;
   transition: VfdContentTransition;
   scrollOutOverlay?: VfdScrollOutOverlay;
