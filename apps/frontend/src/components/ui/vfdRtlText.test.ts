@@ -53,6 +53,29 @@ describe("toVfdVisualText", () => {
     expect(toVfdVisualText("سلام 42").text).toBe(`42 ${persian}`);
   });
 
+  it("takes the direction of a text from its first letter, not from a leading number", () => {
+    const persian = toVfdVisualText("سلام").text;
+    expect(toVfdVisualText("۱۰ سلام")).toEqual({ text: `${persian} ۱۰`, rightToLeft: true });
+    expect(toVfdVisualText("42 سلام")).toEqual({ text: `${persian} 42`, rightToLeft: true });
+  });
+
+  it("keeps the digits of a Persian or Arabic-Indic number from left to right", () => {
+    const persian = toVfdVisualText("سلام").text;
+    expect(toVfdVisualText("سلام ۱۲۳").text).toBe(`۱۲۳ ${persian}`);
+    expect(toVfdVisualText("سلام ١٢٣").text).toBe(`١٢٣ ${persian}`);
+  });
+
+  it("keeps a separator between two digits inside the number", () => {
+    const persian = toVfdVisualText("سلام").text;
+    expect(toVfdVisualText("سلام 3:27").text).toBe(`3:27 ${persian}`);
+    expect(toVfdVisualText("سلام ۱۹۹۰-۲۰۰۰").text).toBe(`۱۹۹۰-۲۰۰۰ ${persian}`);
+  });
+
+  it("places a number after Persian text before a following Latin word", () => {
+    const persian = toVfdVisualText("سلام").text;
+    expect(toVfdVisualText("سلام 42 Song").text).toBe(`Song 42 ${persian}`);
+  });
+
   it("mirrors brackets inside right-to-left text", () => {
     const persian = toVfdVisualText("سلام").text;
     expect(toVfdVisualText("(سلام)").text).toBe(`(${persian})`);

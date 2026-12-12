@@ -18,8 +18,25 @@ import {
 /** A letter of the Hebrew or the Arabic block, which read from right to left. */
 const RIGHT_TO_LEFT_LETTER = /[\u05D0-\u05F2\u0620-\u064A\u066E-\u06D3\u06D5\u06EE\u06EF\u06FA-\u06FF]/u;
 
-/** A letter or a digit of any other script, which read from left to right. */
-const LEFT_TO_RIGHT_CHARACTER = /[\p{L}\p{N}]/u;
+/**
+ * A letter of any other script, or a numeral that is not a decimal digit
+ * (such as `Ⅻ`), which read from left to right.
+ */
+const LEFT_TO_RIGHT_CHARACTER = /[\p{L}\p{Nl}\p{No}]/u;
+
+/**
+ * A decimal digit of any script: the Latin `0` to `9`, the Persian `۰` to `۹`
+ * and the Arabic-Indic `٠` to `٩` among them. A digit has no direction of its
+ * own; a number takes the direction of the letter before it, and its digits
+ * always read from left to right.
+ */
+const DIGIT = /\p{Nd}/u;
+
+/**
+ * Signs that stay part of a number when they stand between two digits, as
+ * the `:` in `3:27`, the `.` in `2.5` or the `-` in `1990-2000`.
+ */
+const NUMBER_SEPARATOR = /[.,:/+-]/u;
 
 /**
  * Marks the matrix does not draw: the Hebrew points and cantillation, and the
@@ -52,8 +69,10 @@ const MIRRORED_IN_RIGHT_TO_LEFT: Readonly<Record<string, string>> = {
 /**
  * Reading direction of a character or a run.
  *
- * - `LeftToRight`: Latin, Greek, Cyrillic and every digit.
+ * - `LeftToRight`: Latin, Greek and Cyrillic letters.
  * - `RightToLeft`: Hebrew and Arabic letters.
+ *
+ * A number takes one of the two from the letter before it.
  */
 const Direction = { LeftToRight: "ltr", RightToLeft: "rtl" } as const;
 type Direction = (typeof Direction)[keyof typeof Direction];
@@ -75,8 +94,8 @@ export interface VfdVisualText {
  *
  * @param character One code point; a shaped Arabic form counts as the
  *   right-to-left letter it draws.
- * @returns The direction of a letter or digit, or `null` for a space, a
- *   punctuation mark or a symbol, whose direction comes from its neighbours.
+ * @returns The direction of a letter, or `null` for a digit, a space, a
+ *   punctuation mark or a symbol, whose direction comes from its neighbors.
  */
 function directionOf(character: string): Direction | null {
   if (RIGHT_TO_LEFT_LETTER.test(character) || isShapedArabicGlyph(character)) return Direction.RightToLeft;
@@ -139,22 +158,68 @@ function shapeArabic(text: string): string {
 }
 
 /**
+ * Marks which characters belong to a number: every digit, and a
+ * {@link NUMBER_SEPARATOR} with a digit on both sides.
+ *
+ * @param characters The text in reading order, one code point per entry.
+ * @returns One flag per character, `true` where the character is part of a number.
+ */
+function numberMembership(characters: readonly string[]): boolean[] {
+  const isDigit = (character: string | undefined) => character !== undefined && DIGIT.test(character);
+  return characters.map(
+    (character, index) =>
+      isDigit(character) ||
+      (NUMBER_SEPARATOR.test(character) && isDigit(characters[index - 1]) && isDigit(characters[index + 1])),
+  );
+}
+
+/**
+ * Draws a right-to-left run: its characters reversed and its brackets
+ * mirrored, while each number inside it keeps its digits from left to right.
+ *
+ * @param cells The run in reading order, each character with its number flag.
+ * @returns The run's characters from left to right.
+ */
+function drawRightToLeftRun(cells: readonly { character: string; inNumber: boolean }[]): string[] {
+  const groups: { inNumber: boolean; characters: string[] }[] = [];
+  for (const { character, inNumber } of cells) {
+    const current = groups.at(-1);
+    if (current?.inNumber === inNumber) current.characters.push(character);
+    else groups.push({ inNumber, characters: [character] });
+  }
+  return groups
+    .toReversed()
+    .flatMap((group) =>
+      group.inNumber
+        ? group.characters
+        : group.characters.toReversed().map((character) => MIRRORED_IN_RIGHT_TO_LEFT[character] ?? character),
+    );
+}
+
+/**
  * Puts text from reading order into the order it is seen in, from left to right.
  *
  * A simplified form of the Unicode bidirectional algorithm, enough for one
- * line of a title: the first letter sets the direction of the whole text; a
- * space or a mark between two letters of the same direction joins their run,
+ * line of a title. A number takes the direction of the letter before it, or
+ * the direction of the whole text when no letter precedes it. A space or a
+ * mark between two letters or numbers of the same direction joins their run,
  * and any other one follows the whole text. Runs are then laid out in the
  * text's direction, and the characters inside a right-to-left run are
- * reversed, so a Latin word or a number inside Persian text still reads
- * from left to right.
+ * reversed, so a Latin word or a number inside Persian text still reads from
+ * left to right. Unlike the full algorithm, Arabic-Indic and Persian digits
+ * are treated alike.
  *
  * @param characters The text in reading order, one code point per entry.
  * @param base The direction of the whole text.
  * @returns The characters from left to right.
  */
 function visualOrder(characters: readonly string[], base: Direction): string {
-  const strong = characters.map(directionOf);
+  const letters = characters.map(directionOf);
+  const inNumber = numberMembership(characters);
+  const strong = letters.map((direction, index) => {
+    if (!inNumber[index]) return direction;
+    return letters.slice(0, index).findLast((value) => value !== null) ?? base;
+  });
   const resolved = strong.map((direction, index) => {
     if (direction) return direction;
     const before = strong.slice(0, index).findLast((value) => value !== null);
@@ -162,18 +227,17 @@ function visualOrder(characters: readonly string[], base: Direction): string {
     return before && before === after ? before : base;
   });
 
-  const runs: { direction: Direction; characters: string[] }[] = [];
+  const runs: { direction: Direction; cells: { character: string; inNumber: boolean }[] }[] = [];
   characters.forEach((character, index) => {
     const direction = resolved[index];
+    const cell = { character, inNumber: inNumber[index] };
     const current = runs.at(-1);
-    if (current?.direction === direction) current.characters.push(character);
-    else runs.push({ direction, characters: [character] });
+    if (current?.direction === direction) current.cells.push(cell);
+    else runs.push({ direction, cells: [cell] });
   });
 
   const drawnRuns = runs.map((run) =>
-    run.direction === Direction.RightToLeft
-      ? run.characters.toReversed().map((character) => MIRRORED_IN_RIGHT_TO_LEFT[character] ?? character)
-      : run.characters,
+    run.direction === Direction.RightToLeft ? drawRightToLeftRun(run.cells) : run.cells.map((cell) => cell.character),
   );
   return (base === Direction.RightToLeft ? drawnRuns.toReversed() : drawnRuns).flat().join("");
 }
