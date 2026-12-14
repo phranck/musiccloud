@@ -78,6 +78,8 @@ const DEEZER_TOP_TRACKS = {
   ],
 };
 
+const DEEZER_RELATED = { data: [{ name: "Justice" }, { name: "Cassius" }], total: 2 };
+
 const LASTFM_INFO = {
   artist: {
     bio: { summary: "<p>Daft Punk biography. <a>read more</a></p>" },
@@ -113,6 +115,7 @@ interface RouteOptions {
   deezerSearch?: unknown;
   deezerFans?: unknown;
   deezerTopTracks?: unknown;
+  deezerRelated?: unknown;
   deezerTrackSearch?: unknown | ((url: string) => unknown);
   lastfmInfo?: unknown;
   lastfmTags?: unknown;
@@ -138,6 +141,9 @@ function route(opts: RouteOptions): void {
     }
     if (url.includes("api.deezer.com/artist/") && url.includes("/top")) {
       return jsonResponse(opts.deezerTopTracks ?? { data: [] });
+    }
+    if (url.includes("api.deezer.com/artist/") && url.includes("/related")) {
+      return jsonResponse(opts.deezerRelated ?? { data: [], total: 0 });
     }
     if (url.includes("api.deezer.com/artist/")) {
       return jsonResponse(opts.deezerFans ?? { id: 0 });
@@ -192,6 +198,14 @@ describe("fetchArtistProfile", () => {
     expect(profile?.scrobbles).toBe(987654321); // Last.fm playcount
     expect(profile?.bioSummary).toContain("Daft Punk biography");
     expect(profile?.similarArtists).toEqual(["Justice", "Stardust"]);
+  });
+
+  it("takes the similar artists from Deezer", async () => {
+    route({ deezerSearch: DEEZER_SEARCH_HIT, deezerFans: DEEZER_FANS, deezerRelated: DEEZER_RELATED });
+
+    const profile = await fetchArtistProfile("Daft Punk");
+
+    expect(profile?.similarArtists).toEqual(["Justice", "Cassius"]);
   });
 
   it("keeps five similar artists so the shared card can show a four-and-a-half-row viewport", async () => {

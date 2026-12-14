@@ -36,6 +36,8 @@ const TOP_TRACK = {
   artist: { name: "Slowdive" },
 };
 
+const RELATED_ARTISTS = { data: [{ name: "Ride" }, { name: "Lush" }], total: 2 };
+
 function routeDeezerCalls(opts: {
   search?: unknown;
   searchStatus?: number;
@@ -43,6 +45,8 @@ function routeDeezerCalls(opts: {
   fansStatus?: number;
   topTracks?: unknown;
   topTracksStatus?: number;
+  related?: unknown;
+  relatedStatus?: number;
 }): void {
   fetchWithTimeoutMock.mockImplementation(async (url: string) => {
     if (url.includes("/search/artist")) {
@@ -50,6 +54,9 @@ function routeDeezerCalls(opts: {
     }
     if (url.includes("/top")) {
       return jsonResponse(opts.topTracks ?? { data: [] }, opts.topTracksStatus ?? 200);
+    }
+    if (url.includes("/related")) {
+      return jsonResponse(opts.related ?? { data: [], total: 0 }, opts.relatedStatus ?? 200);
     }
     if (url.includes("/artist/")) {
       return jsonResponse(opts.fans ?? FAN_RESPONSE, opts.fansStatus ?? 200);
@@ -91,6 +98,22 @@ describe("fetchDeezerArtistPartial", () => {
         },
       ],
     });
+  });
+
+  it("names the artists Deezer lists as related", async () => {
+    routeDeezerCalls({ search: { data: [SEARCH_HIT] }, related: RELATED_ARTISTS });
+
+    const partial = await fetchDeezerArtistPartial("Slowdive");
+    const relatedUrl = String(fetchWithTimeoutMock.mock.calls.find(([url]) => String(url).includes("/related"))?.[0]);
+
+    expect(relatedUrl).toContain(`/artist/${SEARCH_HIT.id}/related?limit=5`);
+    expect(partial?.similarArtists).toEqual(["Ride", "Lush"]);
+  });
+
+  it("rejects when Deezer answers the related artists without their list", async () => {
+    routeDeezerCalls({ search: { data: [SEARCH_HIT] }, related: { id: SEARCH_HIT.id } });
+
+    await expect(fetchDeezerArtistPartial("Slowdive")).rejects.toBeInstanceOf(UpstreamUnavailableError);
   });
 
   it("returns null when search yields no hit", async () => {

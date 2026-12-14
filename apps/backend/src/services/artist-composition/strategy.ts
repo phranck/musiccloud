@@ -15,6 +15,6 @@ export const ARTIST_MERGE_STRATEGY: Record<keyof CanonicalArtist, ArtistSource[]
   followers: ["deezer", "lastfm"],
   scrobbles: ["lastfm"],
   bioSummary: ["lastfm"],
-  similarArtists: ["lastfm"],
+  similarArtists: ["deezer", "lastfm"],
   topTracks: ["deezer", "lastfm"],
 };
