@@ -869,6 +869,13 @@
       "when": 1795540899478,
       "tag": "0123_drop_napster_rows",
       "breakpoints": true
+    },
+    {
+      "idx": 124,
+      "version": "7",
+      "when": 1797250914755,
+      "tag": "0124_repair_youtube_album_links",
+      "breakpoints": true
     }
   ]
 }
