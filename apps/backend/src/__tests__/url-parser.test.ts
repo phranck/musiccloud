@@ -189,6 +189,43 @@ describe("stripTrackingParams", () => {
       "https://www.youtube.com/@kreatorofficial",
     );
   });
+
+  /** A YouTube album playlist id, which is the whole address of the album. */
+  const ALBUM_PLAYLIST_ID = "OLAK5uy_k-hEURafyudUOfdMDqalsXn4G6ci_5yeM";
+
+  it("keeps the playlist id of a YouTube and a YouTube Music album link", () => {
+    for (const host of ["www.youtube.com", "music.youtube.com"]) {
+      expect(stripTrackingParams(`https://${host}/playlist?list=${ALBUM_PLAYLIST_ID}&si=share-token`)).toBe(
+        `https://${host}/playlist?list=${ALBUM_PLAYLIST_ID}`,
+      );
+    }
+  });
+
+  it("removes the playlist a YouTube video was opened from, on every YouTube host", () => {
+    expect(stripTrackingParams("https://music.youtube.com/watch?v=fJ9rUzIMcZQ&list=RDAMVMfJ9rUzIMcZQ&index=2")).toBe(
+      "https://music.youtube.com/watch?v=fJ9rUzIMcZQ",
+    );
+    expect(stripTrackingParams("https://youtu.be/fJ9rUzIMcZQ?list=PLrAXtmErZgOei&t=42&si=share-token")).toBe(
+      "https://youtu.be/fJ9rUzIMcZQ",
+    );
+  });
+
+  it("leaves one service's parameters alone on another service's link", () => {
+    // `list`, `index` and `t` mean playback context on YouTube, `l` a locale on
+    // Apple Music and `context` a session on Spotify. Elsewhere their meaning is
+    // that service's own, so they stay.
+    const url = "https://www.deezer.com/album/302127?list=a&index=b&t=c&l=d&context=e";
+    expect(stripTrackingParams(url)).toBe(url);
+  });
+
+  it("removes the Apple Music locale and the Spotify session from their own links", () => {
+    expect(stripTrackingParams("https://music.apple.com/us/album/name/123?i=456&l=de")).toBe(
+      "https://music.apple.com/us/album/name/123?i=456",
+    );
+    expect(stripTrackingParams("https://open.spotify.com/track/abc123?context=spotify%3Aplaylist%3A1&nd=1")).toBe(
+      "https://open.spotify.com/track/abc123",
+    );
+  });
 });
 
 // =============================================================================
