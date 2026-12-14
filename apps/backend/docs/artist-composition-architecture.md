@@ -2,131 +2,92 @@
 
 ## What this is
 
-A small layer in `apps/backend/src/services/artist-composition/` that
-aggregates artist data from multiple sources (Spotify, Deezer, Last.fm,
-later: MusicBrainz, crawler-layer) into one canonical artist record.
-A trivial mapper translates that record into the public `ArtistProfile`
-shape from `@musiccloud/shared`.
+`apps/backend/src/services/artist-composition/` builds one artist record out of several sources: Spotify, Deezer, MusicBrainz and Wikipedia. A mapper in `services/artist-info.ts` turns that record into the public `ArtistProfile` shape from `@musiccloud/shared`.
 
-Goal: Spotify is one source among several. An outage on any single
-source — including Spotify — never blanks the profile. The merge
-strategy is declarative; adding a new source is a one-line strategy
-edit, not a refactor.
+No source is a hard dependency. A source that fails leaves its fields empty and the profile is still served. The merge strategy is declarative, so a new source is a strategy entry and not a refactor.
 
-## The four pieces
+## The pieces
 
-```
+```text
 artist-composition/
-├── types.ts        # CanonicalArtist + ArtistPartial (with __source tag)
-├── strategy.ts     # ARTIST_MERGE_STRATEGY: per-field source priority
-├── merge.ts        # mergeArtistPartials + pickSourceForField
+├── types.ts        # CanonicalArtist and ArtistPartial (with its __source tag)
+├── strategy.ts     # ARTIST_MERGE_STRATEGY: the source order per field
+├── merge.ts        # mergeArtistPartials and pickSourceForField
 └── sources/
-    ├── deezer-source.ts    # composes Deezer helpers into a Partial
-    ├── lastfm-source.ts    # composes Last.fm helpers into a Partial
-    └── spotify-source.ts   # composes Spotify search into a Partial
+    ├── spotify-source.ts       # picture and genres, found by name
+    ├── deezer-source.ts        # picture, fans, top tracks, similar artists, found by name
+    ├── musicbrainz-source.ts   # genres, found through the Deezer artist's Wikidata item
+    └── wikipedia-source.ts     # biography, found through the Deezer artist's Wikidata item
 ```
 
 ### types.ts
 
-`CanonicalArtist` is the union of every field that any source could
-ever produce. Source-typed shapes live at the adapter layer
-(`services/plugins/<source>/`); they never bleed into composition.
+`CanonicalArtist` holds every field the composition knows. The shapes each source answers with stay in `services/plugins/<source>/` and never reach the composition.
 
-`ArtistPartial = Partial<CanonicalArtist> & { __source: ArtistSource }`.
-The `__source` tag is what the merge function dispatches on. A source
-sets only the fields it actually knows; the rest stay `undefined`.
+`ArtistPartial` is `Partial<CanonicalArtist>` with a `__source` tag, which the merge reads. A source sets only the fields it knows.
 
 ### strategy.ts
 
-`ARTIST_MERGE_STRATEGY: Record<keyof CanonicalArtist, ArtistSource[]>`.
-Per field, an ordered list of sources to try. Reading top-to-bottom
-gives a strict priority chain. Empty arrays mean "not source-driven"
-(e.g., `name` is set by the caller, not picked from a partial).
+`ARTIST_MERGE_STRATEGY` lists, per field, the sources to try in order. An empty list means the field does not come from a source, as `name` does, which the caller sets.
+
+| Field | Sources, preferred first |
+|---|---|
+| `imageUrl` | Deezer, Spotify |
+| `genres` | Spotify, MusicBrainz |
+| `followers` | Deezer |
+| `bioSummary`, `bioUrl` | Wikipedia |
+| `similarArtists` | Deezer |
+| `topTracks` | Deezer |
 
 ### merge.ts
 
-`mergeArtistPartials(partials, strategy, name) -> CanonicalArtist`.
-For each field: walk the strategy's source list, pick the value from
-the highest-priority source whose partial has a non-empty value.
-Treats `null`, `undefined`, and empty arrays as "missing" so the next
-source gets a chance.
+`mergeArtistPartials(partials, strategy, name)` returns the `CanonicalArtist`. For each field it takes the value of the first source in the list whose partial has one. `null`, `undefined` and an empty array count as missing, so the next source gets its turn.
 
-`pickSourceForField(partials, strategy, field) -> ArtistSource | null`.
-Companion: returns *which* source supplied the value. Used by
-`fetchArtistProfile` to write the cached image with the correct
-`source` tag.
+`pickSourceForField(partials, strategy, field)` returns which source supplied a field. The profile uses it to list its providers and to tag the cached artist picture with its source.
 
 ### sources/
 
-Each source-helper takes the artist name and returns
-`Promise<ArtistPartial | null>`. `null` means "this source has nothing
-for this artist". Sources catch their own errors and never throw out
-of `fetchArtistProfile`'s `Promise.all`.
+A source returns its `ArtistPartial`, or `null` when it knows nothing about the artist. It throws when a request failed, so the caller can tell an outage apart from an artist the source does not know.
 
-## How it plugs into the API
+## How the profile is composed
 
-`services/artist-info.ts::fetchArtistProfile`:
+`fetchArtistProfileSnapshot` in `services/artist-info.ts` asks Spotify and Deezer by artist name. The other two sources follow the Deezer artist, so the genres and the biography describe the artist whose picture and songs the profile shows, and not another artist of the same name.
 
-```ts
-const partials = await Promise.all([
-  fetchSpotifyArtistPartial(name).catch(() => null),
-  fetchDeezerArtistPartial(name).catch(() => null),
-  fetchLastFmArtistPartial(name).catch(() => null),
-]);
-if (partials.every(p => p === null)) return null;
+1. Deezer answers with its artist id.
+2. `findWikidataArtistItem` searches Wikidata for the item that records this Deezer artist id (`haswbstatement:P2722=<id>`).
+3. The MusicBrainz source reads the item's MusicBrainz artist id (`P434`) and looks up the artist's genres with `/ws/2/artist/<mbid>?inc=genres`.
+4. The Wikipedia source reads the item's English Wikipedia article and takes the first paragraph of its introduction as the biography. `bioUrl` is the article address.
 
-const merged = mergeArtistPartials(partials, ARTIST_MERGE_STRATEGY, name);
+Wikipedia's text is licensed CC BY-SA. Every place that shows `bioSummary` from a profile with a `bioUrl` links the article and names the license.
 
-if (merged.imageUrl) {
-  const source = pickSourceForField(partials, ARTIST_MERGE_STRATEGY, "imageUrl");
-  cacheArtistImage(name, merged.imageUrl, source!).catch(() => {});
-}
+An artist without a Wikidata item for its Deezer id, or without an English article, has no biography. An artist Deezer does not know has neither biography nor MusicBrainz genres.
 
-return mapCanonicalToArtistProfile(merged);
-```
+`settleSources` waits for all sources and reports whether each one answered. A profile with a failed source is marked incomplete, and `services/artist-info-cache.ts` stores it only for a short time and never over a complete one.
 
-`fetchArtistTopTracks` is the same pattern with two sources (Deezer +
-Last.fm) and returns `merged.topTracks`.
+`fetchArtistTopTracks` reads the Deezer partial alone. A cold artist column fetches the profile and the top tracks at once, and both share one running Deezer fetch per artist name.
 
-`fetchArtistEvents` does **not** use composition: tour dates are a
-separate domain (event listings, not artist identity), and the merge
-rules there are date+venue dedup, not source priority.
+`fetchArtistEvents` does not use the composition. Tour dates are merged by date and city, not by source priority.
 
-## Adding a new source
+## Requests to Wikidata and Wikipedia
 
-1. Add the name to `ArtistSource` in `types.ts`.
-2. Create `services/plugins/<source>/...` adapter helpers if not
-   already present.
-3. Create `services/artist-composition/sources/<source>-source.ts`:
-   compose helpers into a `Partial<CanonicalArtist>` tagged
-   `__source: "<source>"`.
-4. Include the source name in `ARTIST_MERGE_STRATEGY` for whichever
-   fields it produces. Position determines priority.
-5. Add the new partial fetch to `gatherArtistPartials` in
-   `services/artist-info.ts`.
+`services/plugins/wikidata/artist-item.ts` and `services/plugins/wikipedia/article-intro.ts` send the contact `User-Agent` from `lib/infra/contact-user-agent.ts`, the one MusicBrainz receives. It reads `MUSICBRAINZ_CONTACT`.
 
-No `merge.ts` change needed.
+A cold artist column waits for the profile, so each Wikidata request gives up after 3 seconds.
 
-## Test layout
+## Adding a source
 
-- `__tests__/artist-composition/merge.test.ts` — pure-function tests
-  for the priority/fallback/missing-detection rules.
-- `__tests__/artist-composition/<source>-source.test.ts` — per-source
-  HTTP-mock tests; assert returned `Partial` shape.
-- `__tests__/artist-info.test.ts` — integration: profile + top-tracks
-  with all three sources mocked, plus outage paths.
+1. Add the name to `ArtistSource` in `types.ts`, and to `ARTIST_PROFILE_PROVIDERS` in `packages/shared/src/artist-profile-cache.ts` when it can supply a shown field.
+2. Put the requests into `services/plugins/<source>/`.
+3. Create `services/artist-composition/sources/<source>-source.ts`, which returns a partial tagged with the source.
+4. Add the source to `ARTIST_MERGE_STRATEGY` for the fields it supplies. Its position is its priority.
+5. Add the source to the list `fetchArtistProfileSnapshot` passes to `settleSources`.
 
-URL-routed mock dispatchers are used instead of
-`mockResolvedValueOnce` chains because `Promise.all` parallelism makes
-fetch ordering non-deterministic when `fetchWithTimeout` involves an
-async DNS check.
+`merge.ts` does not change.
 
-## Relation to other plans
+## Tests
 
-- **Crawler-layer (parked)** —
-  `.claude/plans/open/2026-04-29-crawler-layer-mvp.md`. A crawler can
-  emit `ArtistPartial`s tagged `__source: "musicbrainz"` (or another
-  name) and plug into the same merge path with a strategy edit.
-- **Static vs Dynamic Cache** — independent. Static-cache tables hold
-  fixed artist/album/track records; the composition layer feeds the
-  dynamic `ArtistProfile` response. They do not interact.
+- `__tests__/artist-composition/merge.test.ts` covers priority, fallback and what counts as missing.
+- `__tests__/artist-composition/<source>-source.test.ts` and the tests beside each plugin cover one source with mocked HTTP.
+- `__tests__/artist-info.test.ts` covers the profile and the top tracks with all sources mocked, including the outage paths.
+
+The mocks route by URL, because the sources run in parallel and the order of their requests is not fixed.

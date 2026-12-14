@@ -769,20 +769,37 @@ export interface ArtistTopTrack {
   shortId: string | null;
 }
 
+/**
+ * An artist's profile as Artist Info serves it, composed from Spotify, Deezer,
+ * MusicBrainz and Wikipedia.
+ *
+ * @property imageUrl - The artist picture, or `null` when no source has one.
+ * @property genres - Up to 3 genre names, empty when no source has any.
+ * @property popularity - A listener count. No current source supplies one, so
+ *   a new profile holds `null`; a stored profile can still hold a count read
+ *   from Last.fm.
+ * @property followers - The artist's Deezer fan count, or `null` when Deezer has none.
+ * @property bioSummary - A short biography, the opening paragraph of the
+ *   artist's English Wikipedia article, or `null` when there is none.
+ * @property bioUrl - The address of the article `bioSummary` comes from, shown
+ *   beside it as its source, or `null` when the biography has no such address.
+ * @property scrobbles - An aggregate play count. No current source supplies
+ *   one, so a new profile holds `null`; a stored profile can still hold a
+ *   count read from Last.fm.
+ * @property similarArtists - Up to 5 names of related artists, empty when
+ *   Deezer lists none.
+ */
 export interface ArtistProfile {
   imageUrl: string | null;
-  genres: string[]; // max 3
-  // Spotify removed `artist.popularity` and `artist.followers` in Feb 2026.
-  // popularity reflects Last.fm `stats.listeners` (non-negative integer,
-  // not the old 0–100 scale). followers reflects Deezer `nb_fan` (with
-  // Last.fm listeners as a fallback surrogate). Both null when no source
-  // returned a value.
+  genres: string[];
+  /** @deprecated No current source supplies it. */
   popularity: number | null;
   followers: number | null;
-  // Biography and aggregate play count. Both are null when no source returned a value.
   bioSummary: string | null;
+  bioUrl: string | null;
+  /** @deprecated No current source supplies it. */
   scrobbles: number | null;
-  similarArtists: string[]; // max 5 artist names
+  similarArtists: string[];
 }
 
 export interface ArtistEvent {
@@ -813,10 +830,14 @@ export interface CcArtistTopTrack extends Omit<ArtistTopTrack, "shortId"> {
   shortId: null;
 }
 
-/** CC profile shape. Provider counters are unavailable and therefore always `null`. */
+/**
+ * CC profile shape. Provider counters are unavailable and therefore always
+ * `null`, and so is `bioUrl`, because a Jamendo biography has no article address.
+ */
 export interface CcArtistProfile extends ArtistProfile {
   popularity: null;
   followers: null;
+  bioUrl: null;
   scrobbles: null;
   similarArtists: [];
 }

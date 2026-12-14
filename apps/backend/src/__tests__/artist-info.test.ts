@@ -1,4 +1,4 @@
-import { afterEach, beforeEach, describe, expect, it, vi } from "vitest";
+import { beforeEach, describe, expect, it, vi } from "vitest";
 
 // Mocks ----------------------------------------------------------------------
 
@@ -15,6 +15,11 @@ vi.mock("../lib/infra/token-manager.js", () => ({
 
 vi.mock("../services/artist-images.js", () => ({
   cacheArtistImage: vi.fn().mockResolvedValue(undefined),
+}));
+
+// The request gate has its own tests in `musicbrainz.test.ts`.
+vi.mock("../services/plugins/musicbrainz/rate-limit.js", () => ({
+  acquireMusicBrainzSlot: () => Promise.resolve(),
 }));
 
 const fetchWithTimeoutMock = vi.fn();
@@ -49,6 +54,11 @@ const SPOTIFY_HIT = {
   },
 };
 
+/** Spotify's search answer as it is sent today, without genres. */
+const SPOTIFY_HIT_WITHOUT_GENRES = {
+  artists: { items: [{ ...SPOTIFY_HIT.artists.items[0], genres: undefined }] },
+};
+
 const DEEZER_SEARCH_HIT = {
   data: [
     {
@@ -57,11 +67,6 @@ const DEEZER_SEARCH_HIT = {
       picture_xl: "https://e-cdns-images.dzcdn.net/images/artist/abc/1000x1000.jpg",
     },
   ],
-};
-
-/** Deezer's search answer for `KK`, the artist whose Last.fm biography is a disambiguation page. */
-const DEEZER_KK_SEARCH_HIT = {
-  data: [{ ...DEEZER_SEARCH_HIT.data[0], name: "KK" }],
 };
 
 const DEEZER_FANS = { id: 27, nb_fan: 9123456 };
@@ -80,32 +85,47 @@ const DEEZER_TOP_TRACKS = {
 
 const DEEZER_RELATED = { data: [{ name: "Justice" }, { name: "Cassius" }], total: 2 };
 
-const LASTFM_INFO = {
-  artist: {
-    bio: { summary: "<p>Daft Punk biography. <a>read more</a></p>" },
-    stats: { playcount: "987654321", listeners: "12345678" },
-    similar: { artist: [{ name: "Justice" }, { name: "Stardust" }] },
-  },
+const MUSICBRAINZ_ID = "056e4f3e-d505-4dad-8ec1-d04f521cbb56";
+
+const MUSICBRAINZ_LOOKUP = {
+  id: MUSICBRAINZ_ID,
+  name: "Daft Punk",
+  genres: [
+    { name: "house", count: 20 },
+    { name: "electronic", count: 30 },
+  ],
 };
 
-const AMBIGUOUS_LASTFM_INFO = {
-  artist: {
-    bio: {
-      summary: "There are at least 5 artists with this name: 1. Krishnakumar Kunnath was an Indian playback singer.",
-    },
-    stats: { playcount: "3121025", listeners: "6709" },
-    similar: { artist: [{ name: "Mohit Chauhan" }] },
+const WIKIPEDIA_URL = "https://en.wikipedia.org/wiki/Daft_Punk";
+
+const WIKIDATA_ITEM_ID = "Q185828";
+
+/** Wikidata's search answer naming the item of the Deezer artist. */
+const WIKIDATA_ITEM = { query: { search: [{ ns: 0, title: WIKIDATA_ITEM_ID }] } };
+
+/** Wikidata's search answer when no item records the Deezer artist id. */
+const WIKIDATA_NO_ITEM = { query: { search: [] } };
+
+/** The item's English Wikipedia article. */
+const WIKIDATA_ARTICLE = {
+  entities: {
+    [WIKIDATA_ITEM_ID]: { sitelinks: { enwiki: { site: "enwiki", title: "Daft Punk", url: WIKIPEDIA_URL } } },
   },
+  success: 1,
 };
 
-const LASTFM_TAGS = {
-  toptags: { tag: [{ name: "electronic" }, { name: "house" }] },
+/** The item without an English Wikipedia article. */
+const WIKIDATA_NO_ARTICLE = { entities: { [WIKIDATA_ITEM_ID]: { sitelinks: [] } }, success: 1 };
+
+/** The item's MusicBrainz artist id. */
+const WIKIDATA_MUSICBRAINZ_CLAIM = {
+  claims: { P434: [{ mainsnak: { datavalue: { value: MUSICBRAINZ_ID, type: "string" } } }] },
 };
 
-const LASTFM_TOP_TRACKS = {
-  toptracks: {
-    track: [{ name: "Around the World", url: "https://last.fm/track/atw", artist: { name: "Daft Punk" } }],
-  },
+const WIKIPEDIA_BIO = "Daft Punk were a French electronic music duo formed in 1993 in Paris.";
+
+const WIKIPEDIA_EXTRACT = {
+  query: { pages: [{ title: "Daft Punk", extract: `${WIKIPEDIA_BIO}\nThey achieved popularity in the late 1990s.` }] },
 };
 
 // Dispatcher ----------------------------------------------------------------
@@ -116,12 +136,10 @@ interface RouteOptions {
   deezerFans?: unknown;
   deezerTopTracks?: unknown;
   deezerRelated?: unknown;
-  deezerTrackSearch?: unknown | ((url: string) => unknown);
-  lastfmInfo?: unknown;
-  lastfmTags?: unknown;
-  lastfmTopTracks?: unknown;
-  bandsintown?: unknown;
-  ticketmaster?: unknown;
+  wikidataItem?: unknown | "fail";
+  wikidataArticle?: unknown;
+  musicBrainz?: unknown | "fail";
+  wikipedia?: unknown | "fail";
 }
 
 function route(opts: RouteOptions): void {
@@ -130,11 +148,6 @@ function route(opts: RouteOptions): void {
       if (opts.spotify === "throw") throw new Error("spotify down");
       if (opts.spotify === "404") return jsonResponse({}, 404);
       return jsonResponse(opts.spotify ?? { artists: { items: [] } });
-    }
-    if (url.includes("api.deezer.com/search/track")) {
-      const v = opts.deezerTrackSearch;
-      if (typeof v === "function") return jsonResponse((v as (u: string) => unknown)(url));
-      return jsonResponse(v ?? { data: [] });
     }
     if (url.includes("api.deezer.com/search/artist")) {
       return jsonResponse(opts.deezerSearch ?? { data: [] });
@@ -148,74 +161,74 @@ function route(opts: RouteOptions): void {
     if (url.includes("api.deezer.com/artist/")) {
       return jsonResponse(opts.deezerFans ?? { id: 0 });
     }
-    if (url.includes("audioscrobbler.com") && url.includes("artist.getInfo")) {
-      return jsonResponse(opts.lastfmInfo ?? {});
+    if (url.includes("wikidata.org/w/api.php") && url.includes("list=search")) {
+      if (opts.wikidataItem === "fail") return jsonResponse({}, 500);
+      return jsonResponse(opts.wikidataItem ?? WIKIDATA_NO_ITEM);
     }
-    if (url.includes("audioscrobbler.com") && url.includes("artist.getTopTags")) {
-      return jsonResponse(opts.lastfmTags ?? { toptags: { tag: [] } });
+    if (url.includes("wikidata.org/w/api.php") && url.includes("action=wbgetentities")) {
+      return jsonResponse(opts.wikidataArticle ?? WIKIDATA_ARTICLE);
     }
-    if (url.includes("audioscrobbler.com") && url.includes("artist.getTopTracks")) {
-      return jsonResponse(opts.lastfmTopTracks ?? { toptracks: { track: [] } });
+    if (url.includes("wikidata.org/w/api.php") && url.includes("action=wbgetclaims")) {
+      return jsonResponse(WIKIDATA_MUSICBRAINZ_CLAIM);
     }
-    if (url.includes("bandsintown.com")) return jsonResponse(opts.bandsintown ?? []);
-    if (url.includes("ticketmaster.com")) return jsonResponse(opts.ticketmaster ?? {});
+    if (url.includes("musicbrainz.org/ws/2/artist/")) {
+      if (opts.musicBrainz === "fail") return jsonResponse({ error: "server error" }, 500);
+      return jsonResponse(opts.musicBrainz ?? MUSICBRAINZ_LOOKUP);
+    }
+    if (url.includes("en.wikipedia.org/w/api.php")) {
+      if (opts.wikipedia === "fail") return jsonResponse({}, 500);
+      return jsonResponse(opts.wikipedia ?? WIKIPEDIA_EXTRACT);
+    }
     throw new Error(`Unexpected fetch URL: ${url}`);
   });
 }
 
-const ORIGINAL_LASTFM_KEY = process.env.LASTFM_API_KEY;
+/** Every source answering with what it knows about Daft Punk. */
+const ALL_SOURCES: RouteOptions = {
+  spotify: SPOTIFY_HIT,
+  deezerSearch: DEEZER_SEARCH_HIT,
+  deezerFans: DEEZER_FANS,
+  deezerTopTracks: DEEZER_TOP_TRACKS,
+  deezerRelated: DEEZER_RELATED,
+  wikidataItem: WIKIDATA_ITEM,
+};
 
 beforeEach(() => {
   vi.clearAllMocks();
-  process.env.LASTFM_API_KEY = "test-key";
-});
-
-afterEach(() => {
-  if (ORIGINAL_LASTFM_KEY === undefined) delete process.env.LASTFM_API_KEY;
-  else process.env.LASTFM_API_KEY = ORIGINAL_LASTFM_KEY;
 });
 
 // Tests ---------------------------------------------------------------------
 
 describe("fetchArtistProfile", () => {
-  it("returns fully populated profile when all three sources answer", async () => {
-    route({
-      spotify: SPOTIFY_HIT,
-      deezerSearch: DEEZER_SEARCH_HIT,
-      deezerFans: DEEZER_FANS,
-      deezerTopTracks: DEEZER_TOP_TRACKS,
-      lastfmInfo: LASTFM_INFO,
-      lastfmTags: LASTFM_TAGS,
-      lastfmTopTracks: LASTFM_TOP_TRACKS,
-    });
+  it("returns a fully populated profile when every source answers", async () => {
+    route(ALL_SOURCES);
 
     const profile = await fetchArtistProfile("Daft Punk");
-    expect(profile).not.toBeNull();
-    expect(profile?.imageUrl).toBe(DEEZER_SEARCH_HIT.data[0].picture_xl); // Deezer wins per strategy
-    expect(profile?.genres).toEqual(["synth-pop", "new wave"]); // Spotify primary
-    expect(profile?.popularity).toBe(12345678); // Last.fm listeners
-    expect(profile?.followers).toBe(9123456); // Deezer nb_fan
-    expect(profile?.scrobbles).toBe(987654321); // Last.fm playcount
-    expect(profile?.bioSummary).toContain("Daft Punk biography");
-    expect(profile?.similarArtists).toEqual(["Justice", "Stardust"]);
+
+    expect(profile).toEqual({
+      imageUrl: DEEZER_SEARCH_HIT.data[0].picture_xl, // Deezer wins per strategy
+      genres: ["synth-pop", "new wave"], // Spotify primary
+      popularity: null,
+      followers: 9123456, // Deezer nb_fan
+      bioSummary: WIKIPEDIA_BIO,
+      bioUrl: WIKIPEDIA_URL,
+      scrobbles: null,
+      similarArtists: ["Justice", "Cassius"],
+    });
   });
 
-  it("takes the similar artists from Deezer", async () => {
-    route({ deezerSearch: DEEZER_SEARCH_HIT, deezerFans: DEEZER_FANS, deezerRelated: DEEZER_RELATED });
+  it("takes the genres from MusicBrainz, most voted first, when Spotify sends none", async () => {
+    route({ ...ALL_SOURCES, spotify: SPOTIFY_HIT_WITHOUT_GENRES });
 
     const profile = await fetchArtistProfile("Daft Punk");
 
-    expect(profile?.similarArtists).toEqual(["Justice", "Cassius"]);
+    expect(profile?.genres).toEqual(["electronic", "house"]);
   });
 
   it("keeps five similar artists so the shared card can show a four-and-a-half-row viewport", async () => {
     route({
-      lastfmInfo: {
-        artist: {
-          ...LASTFM_INFO.artist,
-          similar: { artist: ["One", "Two", "Three", "Four", "Five", "Six"].map((name) => ({ name })) },
-        },
-      },
+      ...ALL_SOURCES,
+      deezerRelated: { data: ["One", "Two", "Three", "Four", "Five", "Six"].map((name) => ({ name })) },
     });
 
     const profile = await fetchArtistProfile("Daft Punk");
@@ -223,174 +236,116 @@ describe("fetchArtistProfile", () => {
     expect(profile?.similarArtists).toEqual(["One", "Two", "Three", "Four", "Five"]);
   });
 
-  it("stays non-null when Spotify throws — Deezer + Last.fm carry the profile", async () => {
-    route({
-      spotify: "throw",
-      deezerSearch: DEEZER_SEARCH_HIT,
-      deezerFans: DEEZER_FANS,
-      deezerTopTracks: DEEZER_TOP_TRACKS,
-      lastfmInfo: LASTFM_INFO,
-      lastfmTags: LASTFM_TAGS,
-    });
+  it("stays non-null when Spotify throws and the other sources supply the profile", async () => {
+    route({ ...ALL_SOURCES, spotify: "throw" });
 
     const profile = await fetchArtistProfile("Daft Punk");
-    expect(profile).not.toBeNull();
+
     expect(profile?.imageUrl).toBe(DEEZER_SEARCH_HIT.data[0].picture_xl);
-    expect(profile?.genres).toEqual(["electronic", "house"]); // Last.fm fallback
+    expect(profile?.genres).toEqual(["electronic", "house"]);
     expect(profile?.followers).toBe(9123456);
-    expect(profile?.bioSummary).toContain("Daft Punk biography");
+    expect(profile?.bioSummary).toBe(WIKIPEDIA_BIO);
   });
 
-  it("returns minimal profile when only Spotify is reachable (post-Feb-2026 contributes image + genres only)", async () => {
+  it("returns a profile with picture and genres when only Spotify knows the artist", async () => {
     route({ spotify: SPOTIFY_HIT });
 
     const profile = await fetchArtistProfile("Daft Punk");
-    expect(profile).not.toBeNull();
+
     expect(profile?.imageUrl).toBe("https://i.scdn.co/image/abc.jpg");
     expect(profile?.genres).toEqual(["synth-pop", "new wave"]);
-    expect(profile?.popularity).toBeNull();
     expect(profile?.followers).toBeNull();
-    expect(profile?.scrobbles).toBeNull();
+    expect(profile?.bioSummary).toBeNull();
+    expect(profile?.bioUrl).toBeNull();
+  });
+
+  it("has no biography when Wikidata records no English article", async () => {
+    route({ ...ALL_SOURCES, spotify: SPOTIFY_HIT_WITHOUT_GENRES, wikidataArticle: WIKIDATA_NO_ARTICLE });
+
+    const { value, complete } = await fetchArtistProfileSnapshot("Daft Punk");
+
+    expect(value?.profile.genres).toEqual(["electronic", "house"]);
+    expect(value?.profile.bioSummary).toBeNull();
+    expect(value?.profile.bioUrl).toBeNull();
+    expect(complete).toBe(true);
+  });
+
+  it("has neither genres nor biography when Wikidata does not know the Deezer artist", async () => {
+    route({ ...ALL_SOURCES, spotify: SPOTIFY_HIT_WITHOUT_GENRES, wikidataItem: WIKIDATA_NO_ITEM });
+
+    const { value, complete } = await fetchArtistProfileSnapshot("Daft Punk");
+    const urls = fetchWithTimeoutMock.mock.calls.map(([url]) => String(url));
+
+    expect(value?.profile.genres).toEqual([]);
+    expect(value?.profile.bioSummary).toBeNull();
+    expect(value?.providers).toEqual(["deezer"]);
+    expect(urls.some((url) => url.includes("musicbrainz.org/ws/") || url.includes("en.wikipedia.org/w/api.php"))).toBe(
+      false,
+    );
+    expect(complete).toBe(true);
+  });
+
+  it("asks Wikidata for the artist Deezer found", async () => {
+    route(ALL_SOURCES);
+
+    await fetchArtistProfileSnapshot("Daft Punk");
+
+    const searchUrl = fetchWithTimeoutMock.mock.calls
+      .map(([url]) => String(url))
+      .find((url) => url.includes("wikidata.org/w/api.php") && url.includes("list=search"));
+    const search = new URL(searchUrl ?? "").searchParams.get("srsearch");
+    expect(search).toBe(`haswbstatement:P2722=${DEEZER_SEARCH_HIT.data[0].id}`);
   });
 
   it("returns null when no source produces any data", async () => {
-    delete process.env.LASTFM_API_KEY;
-    route({}); // all defaults: Spotify empty, Deezer empty, Last.fm key missing
-    const profile = await fetchArtistProfile("Nobody");
-    expect(profile).toBeNull();
+    route({});
+
+    expect(await fetchArtistProfile("Nobody")).toBeNull();
   });
 
   it("does not include spotifyId in the response shape", async () => {
     route({ spotify: SPOTIFY_HIT });
+
     const profile = await fetchArtistProfile("Daft Punk");
-    expect(profile).not.toBeNull();
+
     expect(profile as Record<string, unknown> | null).not.toHaveProperty("spotifyId");
-  });
-
-  it("filters Last.fm disambiguation biographies from artist profiles", async () => {
-    route({
-      spotify: "404",
-      deezerSearch: DEEZER_KK_SEARCH_HIT,
-      deezerFans: DEEZER_FANS,
-      lastfmInfo: AMBIGUOUS_LASTFM_INFO,
-      lastfmTags: LASTFM_TAGS,
-    });
-
-    const profile = await fetchArtistProfile("KK");
-    expect(profile).not.toBeNull();
-    expect(profile?.imageUrl).toBe(DEEZER_KK_SEARCH_HIT.data[0].picture_xl);
-    expect(profile?.followers).toBe(DEEZER_FANS.nb_fan);
-    expect(profile?.bioSummary).toBeNull();
-    expect(profile?.scrobbles).toBeNull();
-    expect(profile?.similarArtists).toEqual([]);
   });
 });
 
 describe("fetchArtistTopTracks", () => {
   it("returns Deezer top tracks when Deezer has data", async () => {
-    route({
-      deezerSearch: DEEZER_SEARCH_HIT,
-      deezerFans: DEEZER_FANS,
-      deezerTopTracks: DEEZER_TOP_TRACKS,
-      lastfmTopTracks: LASTFM_TOP_TRACKS,
-    });
+    route(ALL_SOURCES);
 
-    const { value: tracks } = await fetchArtistTopTracks("Daft Punk");
-    expect(tracks).toHaveLength(1);
-    expect(tracks[0].title).toBe("One More Time");
-  });
+    const { value: tracks, complete } = await fetchArtistTopTracks("Daft Punk");
 
-  it("falls back to Last.fm top tracks when Deezer is empty", async () => {
-    route({
-      lastfmTopTracks: LASTFM_TOP_TRACKS,
-    });
-
-    const { value: tracks } = await fetchArtistTopTracks("Daft Punk");
-    expect(tracks).toHaveLength(1);
-    expect(tracks[0].title).toBe("Around the World");
-  });
-
-  it("returns empty array when both sources are empty", async () => {
-    route({});
-    const { value: tracks } = await fetchArtistTopTracks("Nobody");
-    expect(tracks).toEqual([]);
-  });
-
-  it("enriches Last.fm-fallback tracks with Deezer track-search results", async () => {
-    route({
-      deezerSearch: { data: [{ id: 27, name: "Daft Punk", picture_xl: "https://cdn/x.jpg" }] },
-      deezerTopTracks: { data: [] }, // Deezer artist-top empty -> Last.fm fallback
-      lastfmTopTracks: {
-        toptracks: {
-          track: [{ name: "Around the World", url: "https://last.fm/track/atw", artist: { name: "Daft Punk" } }],
-        },
-      },
-      deezerTrackSearch: {
-        data: [
-          {
-            id: 100,
-            title: "Around the World",
-            duration: 426,
-            link: "https://www.deezer.com/track/100",
-            album: { title: "Discovery", cover_medium: "https://cdn/discovery.jpg" },
-            artist: { name: "Daft Punk" },
-          },
-        ],
-      },
-    });
-
-    const { value: tracks } = await fetchArtistTopTracks("Daft Punk");
-    expect(tracks).toHaveLength(1);
-    expect(tracks[0].title).toBe("Around the World");
-    expect(tracks[0].artworkUrl).toBe("https://cdn/discovery.jpg");
-    expect(tracks[0].albumName).toBe("Discovery");
-    expect(tracks[0].durationMs).toBe(426000);
-    expect(tracks[0].deezerUrl).toBe("https://www.deezer.com/track/100");
-  });
-
-  it("leaves Last.fm-fallback tracks unenriched when Deezer track-search misses", async () => {
-    route({
-      lastfmTopTracks: {
-        toptracks: {
-          track: [{ name: "Obscure Song", url: "https://last.fm/track/obs", artist: { name: "Indie" } }],
-        },
-      },
-      deezerTrackSearch: { data: [] },
-    });
-
-    const { value: tracks } = await fetchArtistTopTracks("Indie");
-    expect(tracks).toHaveLength(1);
-    expect(tracks[0].title).toBe("Obscure Song");
-    expect(tracks[0].artworkUrl).toBeNull();
-    expect(tracks[0].deezerUrl).toBe("https://last.fm/track/obs"); // unchanged
-  });
-
-  it("does not call Deezer track-search for tracks that already have artwork (Deezer source)", async () => {
-    route({
-      deezerSearch: DEEZER_SEARCH_HIT,
-      deezerFans: DEEZER_FANS,
-      deezerTopTracks: DEEZER_TOP_TRACKS, // has artwork
-      deezerTrackSearch: () => {
-        throw new Error("track-search should NOT be called when topTracks come from Deezer");
-      },
-    });
-
-    const { value: tracks } = await fetchArtistTopTracks("Daft Punk");
     expect(tracks).toHaveLength(1);
     expect(tracks[0].title).toBe("One More Time");
     expect(tracks[0].artworkUrl).toBe("https://cdn/cover.jpg");
+    expect(complete).toBe(true);
+  });
+
+  it("returns an empty list when Deezer does not know the artist", async () => {
+    route({});
+
+    const { value: tracks, complete } = await fetchArtistTopTracks("Nobody");
+
+    expect(tracks).toEqual([]);
+    expect(complete).toBe(true);
+  });
+
+  it("asks only Deezer", async () => {
+    route(ALL_SOURCES);
+
+    await fetchArtistTopTracks("Daft Punk");
+
+    const urls = fetchWithTimeoutMock.mock.calls.map(([url]) => String(url));
+    expect(urls.every((url) => url.includes("api.deezer.com"))).toBe(true);
   });
 });
 
 describe("sources that fail", () => {
   it("reports a profile as incomplete when a source failed instead of answering", async () => {
-    route({
-      spotify: "throw",
-      deezerSearch: DEEZER_SEARCH_HIT,
-      deezerFans: DEEZER_FANS,
-      lastfmInfo: LASTFM_INFO,
-      lastfmTags: LASTFM_TAGS,
-    });
+    route({ ...ALL_SOURCES, spotify: "throw" });
 
     const { value, complete } = await fetchArtistProfileSnapshot("Daft Punk");
 
@@ -399,40 +354,59 @@ describe("sources that fail", () => {
   });
 
   it("reports a profile as complete when a source answered that it knows nothing", async () => {
-    route({ deezerSearch: DEEZER_SEARCH_HIT, deezerFans: DEEZER_FANS, lastfmInfo: LASTFM_INFO });
+    route({ deezerSearch: DEEZER_SEARCH_HIT, deezerFans: DEEZER_FANS });
 
     const { complete } = await fetchArtistProfileSnapshot("Daft Punk");
 
     expect(complete).toBe(true);
   });
 
-  it("reports top tracks as incomplete when Last.fm is rate-limited", async () => {
-    route({
-      deezerSearch: DEEZER_SEARCH_HIT,
-      deezerTopTracks: DEEZER_TOP_TRACKS,
-      lastfmInfo: { error: 29, message: "Rate limit exceeded" },
-    });
+  it("keeps the genres and reports the profile as incomplete when Wikipedia fails", async () => {
+    route({ ...ALL_SOURCES, spotify: SPOTIFY_HIT_WITHOUT_GENRES, wikipedia: "fail" });
 
-    const { value, complete } = await fetchArtistTopTracks("Daft Punk");
+    const { value, complete } = await fetchArtistProfileSnapshot("Daft Punk");
 
-    expect(value[0]?.title).toBe("One More Time");
+    expect(value?.profile.genres).toEqual(["electronic", "house"]);
+    expect(value?.profile.bioSummary).toBeNull();
+    expect(value?.providers).toEqual(["deezer", "musicbrainz"]);
     expect(complete).toBe(false);
   });
 
-  it("asks Deezer and Last.fm once when profile and top tracks are fetched together", async () => {
-    route({
-      deezerSearch: DEEZER_SEARCH_HIT,
-      deezerFans: DEEZER_FANS,
-      deezerTopTracks: DEEZER_TOP_TRACKS,
-      lastfmInfo: LASTFM_INFO,
-      lastfmTags: LASTFM_TAGS,
-      lastfmTopTracks: LASTFM_TOP_TRACKS,
-    });
+  it("keeps the biography and reports the profile as incomplete when MusicBrainz fails", async () => {
+    route({ ...ALL_SOURCES, spotify: SPOTIFY_HIT_WITHOUT_GENRES, musicBrainz: "fail" });
+
+    const { value, complete } = await fetchArtistProfileSnapshot("Daft Punk");
+
+    expect(value?.profile.genres).toEqual([]);
+    expect(value?.profile.bioSummary).toBe(WIKIPEDIA_BIO);
+    expect(complete).toBe(false);
+  });
+
+  it("reports the profile as incomplete when Wikidata fails", async () => {
+    route({ ...ALL_SOURCES, wikidataItem: "fail" });
+
+    const { value, complete } = await fetchArtistProfileSnapshot("Daft Punk");
+
+    expect(value?.profile.followers).toBe(DEEZER_FANS.nb_fan);
+    expect(value?.profile.bioSummary).toBeNull();
+    expect(complete).toBe(false);
+  });
+
+  it("reports top tracks as incomplete when Deezer fails", async () => {
+    route({ deezerSearch: DEEZER_SEARCH_HIT, deezerFans: { error: { code: 4, message: "Quota limit exceeded" } } });
+
+    const { value, complete } = await fetchArtistTopTracks("Daft Punk");
+
+    expect(value).toEqual([]);
+    expect(complete).toBe(false);
+  });
+
+  it("asks Deezer once when profile and top tracks are fetched together", async () => {
+    route(ALL_SOURCES);
 
     await Promise.all([fetchArtistProfileSnapshot("Daft Punk"), fetchArtistTopTracks("Daft Punk")]);
 
     const urls = fetchWithTimeoutMock.mock.calls.map(([url]) => String(url));
     expect(urls.filter((url) => url.includes("api.deezer.com/search/artist"))).toHaveLength(1);
-    expect(urls.filter((url) => url.includes("artist.getInfo"))).toHaveLength(1);
   });
 });

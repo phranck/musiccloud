@@ -78,9 +78,10 @@ function dedupeByArtist(tracks: CcTrack[]): CcTrack[] {
  * distinct artists instead of repeating the same top tracks; same-artist
  * results are filtered out so "similar tracks" is genuinely other artists.
  *
- * `popularity`/`followers`/`scrobbles` stay null and `similarArtists` empty —
- * Jamendo carries no listener counts and no similar-artist graph, and no
- * surrogate is invented. `events` is empty (that card self-hides).
+ * `popularity`/`followers`/`scrobbles` stay null and `similarArtists` empty,
+ * because Jamendo has no listener counts and no similar-artist graph, and no
+ * surrogate is invented. `bioUrl` is null, because a Jamendo biography has no
+ * article address. `events` is empty (that card self-hides).
  *
  * Two throttled Jamendo calls: `getCcArtistMusicInfo` for the profile, plus
  * `getSimilarCcTracks` (skipped when there is no seed track). Both funnel
@@ -140,6 +141,7 @@ export async function buildCcArtistInfo(
           imageUrl: musicInfo.imageUrl,
           genres: musicInfo.genres,
           bioSummary: musicInfo.bioSummary,
+          bioUrl: null,
           popularity: null,
           followers: null,
           scrobbles: null,

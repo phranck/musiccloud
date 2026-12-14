@@ -4,10 +4,12 @@ import { MarkdownHtml } from "@/components/markdown/MarkdownHtml";
 import { TftScreen } from "@/components/ui/TftScreen";
 import { artistCopy } from "@/copy/artist";
 import { formatCount } from "@/lib/format/count";
-import { linkify } from "@/lib/linkify";
+import { EXTERNAL_LINK_ATTRS, linkify } from "@/lib/linkify";
 import { cn } from "@/lib/utils";
 
+/** Props for {@link ArtistProfileSection}. */
 interface ArtistProfileSectionProps {
+  /** The profile to show, as the Artist Info API serves it. */
   profile: ArtistProfile;
 }
 
@@ -20,9 +22,14 @@ function looksLikeHtml(value: string): boolean {
   return /<\w+[^>]*>/.test(value);
 }
 
+/**
+ * The artist's picture, genres, fan count, similar artists and biography.
+ *
+ * The picture floats, so the text wraps around it. A biography that names its
+ * article in `bioUrl` ends with a link to that article and the license of the
+ * text, which Wikipedia's license requires beside every reuse.
+ */
 export function ArtistProfileSection({ profile }: ArtistProfileSectionProps) {
-  const hasStats = profile.followers != null || profile.scrobbles != null;
-
   return (
     <div>
       {/* The artwork floats so the genres, stats and bio wrap around it. */}
@@ -57,14 +64,9 @@ export function ArtistProfileSection({ profile }: ArtistProfileSectionProps) {
         </div>
       )}
 
-      {hasStats && (
+      {profile.followers != null && (
         <p className="mc-txt-recessed-normal text-sm text-text-secondary">
-          {profile.followers != null && (
-            <>
-              {formatCount(profile.followers)} {artistCopy.fanCount}
-            </>
-          )}
-          {profile.scrobbles != null && ` · ${formatCount(profile.scrobbles)} ${artistCopy.lastfmPlays}`}
+          {formatCount(profile.followers)} {artistCopy.fanCount}
         </p>
       )}
 
@@ -80,6 +82,15 @@ export function ArtistProfileSection({ profile }: ArtistProfileSectionProps) {
         ) : (
           <p className="mc-txt-recessed-normal text-base text-text-secondary leading-relaxed mt-3">
             {linkify(profile.bioSummary)}
+            {profile.bioUrl && (
+              <span className="whitespace-nowrap">
+                {" ("}
+                <a href={profile.bioUrl} className="mc-cardlink" {...EXTERNAL_LINK_ATTRS}>
+                  {artistCopy.bioSource}
+                </a>
+                {`, ${artistCopy.bioLicense})`}
+              </span>
+            )}
           </p>
         ))}
 

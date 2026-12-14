@@ -3,26 +3,40 @@
 // merge function applies a declarative per-field strategy to pick a value.
 //
 // Why a separate canonical shape (instead of @musiccloud/shared ArtistProfile):
-// the composition layer needs fields that are not exposed in the public API
-// shape (e.g., scrobbles for ranking heuristics) and must be source-agnostic.
-// A trivial mapper translates CanonicalArtist -> ArtistProfile at the edge.
+// the composition layer must be source-agnostic and also holds the top tracks,
+// which the public API serves as their own section. A trivial mapper
+// translates CanonicalArtist -> ArtistProfile at the edge.
 
 import type { ArtistTopTrack } from "@musiccloud/shared";
 
-export type ArtistSource = "spotify" | "deezer" | "lastfm" | "musicbrainz";
+/** A source an artist partial can come from. */
+export type ArtistSource = "spotify" | "deezer" | "musicbrainz" | "wikipedia";
 
+/**
+ * Everything the composition knows about one artist, each field taken from the
+ * source `ARTIST_MERGE_STRATEGY` prefers for it.
+ *
+ * @property name - The artist name the caller asked for.
+ * @property imageUrl - The artist picture, or `null` when no source has one.
+ * @property genres - Genre names, empty when no source has any.
+ * @property followers - How many users follow the artist at the source, or `null`.
+ * @property bioSummary - A short biography as plain text, or `null`.
+ * @property bioUrl - The address of the article `bioSummary` comes from, or `null`.
+ * @property similarArtists - Names of related artists, empty when no source lists any.
+ * @property topTracks - The artist's most played tracks, empty when no source has any.
+ */
 export interface CanonicalArtist {
   name: string;
   imageUrl: string | null;
   genres: string[];
-  popularity: number | null;
   followers: number | null;
-  scrobbles: number | null;
   bioSummary: string | null;
+  bioUrl: string | null;
   similarArtists: string[];
   topTracks: ArtistTopTrack[];
 }
 
+/** What one source contributes to a {@link CanonicalArtist}, tagged with the source it came from. */
 export type ArtistPartial = Partial<CanonicalArtist> & {
   __source: ArtistSource;
 };

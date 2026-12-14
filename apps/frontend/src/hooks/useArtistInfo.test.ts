@@ -27,6 +27,7 @@ const ARTIST_DATA: ArtistInfoResponse = {
     popularity: null,
     followers: null,
     bioSummary: "A bio.",
+    bioUrl: null,
     scrobbles: null,
     similarArtists: [],
   },

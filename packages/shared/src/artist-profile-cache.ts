@@ -1,6 +1,27 @@
 export const ARTIST_PROFILE_TTL_MS = 183 * 24 * 60 * 60 * 1_000;
 
-export type ArtistProfileProvider = "spotify" | "deezer" | "lastfm";
+/**
+ * Every source that can have contributed a field to a stored artist profile,
+ * in the order they are listed wherever providers are shown.
+ *
+ * `spotify`, `deezer`, `musicbrainz` and `wikipedia` are the sources a profile
+ * is composed from. `lastfm` contributes to no new profile and stays listed
+ * because stored profiles name it.
+ */
+export const ARTIST_PROFILE_PROVIDERS = ["spotify", "deezer", "musicbrainz", "wikipedia", "lastfm"] as const;
+
+/** One source of an artist profile, a member of {@link ARTIST_PROFILE_PROVIDERS}. */
+export type ArtistProfileProvider = (typeof ARTIST_PROFILE_PROVIDERS)[number];
+
+/**
+ * Whether a text names an artist profile source.
+ *
+ * @param value - A source name, such as one entry of a stored provider list.
+ * @returns `true` for a member of {@link ARTIST_PROFILE_PROVIDERS}, `false` otherwise.
+ */
+export function isArtistProfileProvider(value: string): value is ArtistProfileProvider {
+  return (ARTIST_PROFILE_PROVIDERS as readonly string[]).includes(value);
+}
 
 export type ArtistProfileRefreshOutcome = "refreshing" | "succeeded" | "failed";
 

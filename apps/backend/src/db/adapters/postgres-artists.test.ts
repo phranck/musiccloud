@@ -65,6 +65,37 @@ describe("artist-info entity repository helpers", () => {
     expect(query.mock.calls[0]?.[0]).toContain("profile_providers");
   });
 
+  it("reads a profile stored without bioUrl with the key set to null", async () => {
+    const storedProfile = {
+      imageUrl: null,
+      genres: ["shoegaze"],
+      popularity: 1200,
+      followers: 300,
+      bioSummary: "A stored biography",
+      scrobbles: 9000,
+      similarArtists: [],
+    };
+    const query = vi.fn().mockResolvedValue({
+      rows: [
+        {
+          artist_name: "Canonical Artist",
+          profile: JSON.stringify(storedProfile),
+          profile_providers: ["lastfm"],
+          top_tracks: null,
+          events: null,
+          profile_updated_at: null,
+          tracks_updated_at: null,
+          events_updated_at: null,
+        },
+      ],
+    });
+    const pool = { query } as unknown as Pool;
+
+    const cached = await findArtistCache(pool, { kind: "entity", artistEntityId: "artist-entity-1" });
+
+    expect(cached?.profile).toEqual({ ...storedProfile, bioUrl: null });
+  });
+
   it("timestamps supplied sections and rejects an older section write", async () => {
     const query = vi.fn().mockResolvedValue({ rows: [] });
     const pool = { query } as unknown as Pool;

@@ -23,7 +23,7 @@ describe("mergeArtistPartials", () => {
   });
 
   it("returns null when no source provides the field", () => {
-    const partials: ArtistPartial[] = [{ __source: "lastfm", popularity: 12345 }];
+    const partials: ArtistPartial[] = [{ __source: "musicbrainz", genres: ["shoegaze"] }];
     const merged = mergeArtistPartials(partials, ARTIST_MERGE_STRATEGY, NAME);
     expect(merged.imageUrl).toBeNull();
     expect(merged.followers).toBeNull();
@@ -45,7 +45,7 @@ describe("mergeArtistPartials", () => {
   it("treats empty arrays as missing and falls through to next source", () => {
     const partials: ArtistPartial[] = [
       { __source: "spotify", genres: [] },
-      { __source: "lastfm", genres: ["alt-rock"] },
+      { __source: "musicbrainz", genres: ["alt-rock"] },
     ];
     const merged = mergeArtistPartials(partials, ARTIST_MERGE_STRATEGY, NAME);
     expect(merged.genres).toEqual(["alt-rock"]);
@@ -53,11 +53,11 @@ describe("mergeArtistPartials", () => {
 
   it("treats explicit null values as missing and falls through", () => {
     const partials: ArtistPartial[] = [
-      { __source: "deezer", followers: null },
-      { __source: "lastfm", followers: 500 },
+      { __source: "deezer", imageUrl: null },
+      { __source: "spotify", imageUrl: "https://spotify/a.jpg" },
     ];
     const merged = mergeArtistPartials(partials, ARTIST_MERGE_STRATEGY, NAME);
-    expect(merged.followers).toBe(500);
+    expect(merged.imageUrl).toBe("https://spotify/a.jpg");
   });
 
   it("keeps name from caller, ignoring source partials", () => {
@@ -77,14 +77,14 @@ describe("mergeArtistPartials", () => {
         __source: "deezer",
         imageUrl: "https://deezer/img",
         followers: 2_000_000,
+        similarArtists: ["The Smiths"],
         topTracks: [],
       },
+      { __source: "musicbrainz", genres: ["art rock"] },
       {
-        __source: "lastfm",
-        popularity: 1_500_000,
-        scrobbles: 500_000_000,
+        __source: "wikipedia",
         bioSummary: "british band",
-        similarArtists: ["The Smiths"],
+        bioUrl: "https://en.wikipedia.org/wiki/Radiohead",
       },
     ];
     const merged = mergeArtistPartials(partials, ARTIST_MERGE_STRATEGY, NAME);
@@ -92,10 +92,9 @@ describe("mergeArtistPartials", () => {
       name: NAME,
       imageUrl: "https://deezer/img",
       genres: ["alt-rock"],
-      popularity: 1_500_000,
       followers: 2_000_000,
-      scrobbles: 500_000_000,
       bioSummary: "british band",
+      bioUrl: "https://en.wikipedia.org/wiki/Radiohead",
       similarArtists: ["The Smiths"],
       topTracks: [],
     });

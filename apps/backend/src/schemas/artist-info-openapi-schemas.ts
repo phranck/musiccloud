@@ -40,7 +40,7 @@ export const ArtistTopTrackSchema = {
       type: "string",
       format: "uri",
       description:
-        "Compatibility field containing a Deezer or Last.fm track URL. Send it as `query` to `POST /api/v1/resolve` for a full resolve; do not infer the provider from the key name.",
+        "Compatibility field containing the track's URL at the source it was read from, which is Deezer. Send it as `query` to `POST /api/v1/resolve` for a full resolve; do not infer the provider from the key name.",
     },
     shortId: {
       type: "string",
@@ -66,7 +66,7 @@ export const ArtistProfileSchema = {
   type: "object",
   description:
     "Commercial artist profile assembled from available public metadata. An object can contain only `null` values and empty arrays when an artist match exists but individual profile fields are unavailable.",
-  required: ["imageUrl", "genres", "popularity", "followers", "bioSummary", "scrobbles", "similarArtists"],
+  required: ["imageUrl", "genres", "popularity", "followers", "bioSummary", "bioUrl", "scrobbles", "similarArtists"],
   additionalProperties: false,
   properties: {
     imageUrl: {
@@ -86,26 +86,36 @@ export const ArtistProfileSchema = {
       type: "integer",
       nullable: true,
       minimum: 0,
+      deprecated: true,
       description:
-        "The key is always included. Its value is a non-negative audience-reach count, or `null` when no source supplies one; it is not a `0`–`100` score.",
+        "Deprecated. The key is always included. No current metadata source supplies an audience-reach count, so a newly assembled profile holds `null`; a stored profile can still hold a count read from Last.fm.",
     },
     followers: {
       type: "integer",
       nullable: true,
       minimum: 0,
-      description:
-        "The key is always included. Its value is a non-negative fan or listener count, or `null` when unavailable.",
+      description: "The key is always included. Its value is a non-negative fan count, or `null` when unavailable.",
     },
     bioSummary: {
       type: "string",
       nullable: true,
-      description: "The key is always included. Its value is a short artist biography, or `null` when unavailable.",
+      description:
+        "The key is always included. Its value is a short artist biography as plain text, the opening paragraph of the artist's English Wikipedia article, or `null` when unavailable. Wikipedia text is licensed CC BY-SA 4.0; show `bioUrl` beside it as its source.",
+    },
+    bioUrl: {
+      type: "string",
+      nullable: true,
+      format: "uri",
+      description:
+        "The key is always included. Its value is the address of the Wikipedia article `bioSummary` is taken from, or `null` when there is no biography or it has no article address.",
     },
     scrobbles: {
       type: "integer",
       nullable: true,
       minimum: 0,
-      description: "The key is always included. Its value is the aggregate play count, or `null` when unavailable.",
+      deprecated: true,
+      description:
+        "Deprecated. The key is always included. No current metadata source supplies an aggregate play count, so a newly assembled profile holds `null`; a stored profile can still hold a count read from Last.fm.",
     },
     similarArtists: {
       type: "array",
@@ -117,11 +127,12 @@ export const ArtistProfileSchema = {
   example: {
     imageUrl: "https://i.scdn.co/image/ab6761610000e5eb6b3f4e4e2f8e4f6a3c8b2d0a",
     genres: ["synth-pop", "new wave", "pop rock"],
-    popularity: 1840321,
+    popularity: null,
     followers: 2840192,
     bioSummary:
       "a-ha are a Norwegian synth-pop band formed in Oslo in 1982. The band was founded by Morten Harket, Magne Furuholmen and Paul Waaktaar-Savoy.",
-    scrobbles: 128340921,
+    bioUrl: "https://en.wikipedia.org/wiki/A-ha",
+    scrobbles: null,
     similarArtists: ["Morten Harket", "Magne Furuholmen", "Savoy"],
   },
 } as const;
@@ -251,10 +262,11 @@ export const ArtistInfoSchema = {
     profile: {
       imageUrl: "https://i.scdn.co/image/ab6761610000e5eb6b3f4e4e2f8e4f6a3c8b2d0a",
       genres: ["synth-pop", "new wave", "pop rock"],
-      popularity: 1840321,
+      popularity: null,
       followers: 2840192,
       bioSummary: "a-ha are a Norwegian synth-pop band formed in Oslo in 1982.",
-      scrobbles: 128340921,
+      bioUrl: "https://en.wikipedia.org/wiki/A-ha",
+      scrobbles: null,
       similarArtists: ["Morten Harket", "Magne Furuholmen", "Savoy"],
     },
     events: [
@@ -336,7 +348,7 @@ export const CcArtistProfileSchema = {
   type: "object",
   description:
     "Jamendo artist profile with every compatibility key represented explicitly, including unavailable counters as `null`.",
-  required: ["imageUrl", "genres", "popularity", "followers", "bioSummary", "scrobbles", "similarArtists"],
+  required: ["imageUrl", "genres", "popularity", "followers", "bioSummary", "bioUrl", "scrobbles", "similarArtists"],
   additionalProperties: false,
   properties: {
     imageUrl: {
@@ -365,6 +377,12 @@ export const CcArtistProfileSchema = {
       anyOf: [{ type: "string" }, { type: "null" }],
       description: "The key is always included. Its value is the Jamendo biography, or `null` when unavailable.",
     },
+    bioUrl: {
+      type: "string",
+      nullable: true,
+      description:
+        "The key is always included and its value is always `null`; a Jamendo biography has no article address.",
+    },
     scrobbles: {
       type: "integer",
       nullable: true,
@@ -385,6 +403,7 @@ export const CcArtistProfileSchema = {
     popularity: null,
     followers: null,
     bioSummary: null,
+    bioUrl: null,
     scrobbles: null,
     similarArtists: [],
   },

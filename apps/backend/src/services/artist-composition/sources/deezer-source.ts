@@ -1,7 +1,7 @@
 /**
  * Deezer composition source. Combines artist-search + fan-count + image
  * + top-tracks + related-artists helpers into a single ArtistPartial tagged
- * "deezer".
+ * "deezer", and names the Deezer artist id it belongs to.
  *
  * Returns null if the artist is not found at Deezer; downstream merge
  * skips the entry and falls through to the next source per strategy.
@@ -26,14 +26,26 @@ const DEEZER_TOP_TRACK_LIMIT = 5;
 const DEEZER_RELATED_ARTIST_LIMIT = 5;
 
 /**
+ * The Deezer artist of a name.
+ *
+ * @property id - Deezer's artist id. The MusicBrainz and Wikipedia sources
+ *   find the same artist through it.
+ * @property partial - What Deezer contributes to the artist's profile.
+ */
+export interface DeezerArtist {
+  id: number;
+  partial: ArtistPartial;
+}
+
+/**
  * Reads Deezer's picture, fan count, top tracks and related artists for one
  * artist name.
  *
  * @param name - The artist name to search for.
- * @returns The Deezer partial, or `null` when Deezer knows no artist of that name.
+ * @returns The Deezer artist, or `null` when Deezer knows no artist of that name.
  * @throws {UpstreamUnavailableError} when one of the requests failed.
  */
-export async function fetchDeezerArtistPartial(name: string): Promise<ArtistPartial | null> {
+export async function fetchDeezerArtist(name: string): Promise<DeezerArtist | null> {
   const hit = await searchDeezerArtist(name);
   if (!hit) return null;
 
@@ -44,10 +56,13 @@ export async function fetchDeezerArtistPartial(name: string): Promise<ArtistPart
   ]);
 
   return {
-    __source: "deezer",
-    imageUrl: pickDeezerArtistImage(hit),
-    followers: fans,
-    topTracks,
-    similarArtists,
+    id: hit.id,
+    partial: {
+      __source: "deezer",
+      imageUrl: pickDeezerArtistImage(hit),
+      followers: fans,
+      topTracks,
+      similarArtists,
+    },
   };
 }

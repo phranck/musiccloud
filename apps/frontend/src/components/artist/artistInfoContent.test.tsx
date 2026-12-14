@@ -24,7 +24,7 @@ const LABELS: ArtistCardLabels = {
   popularTracks: "Popular Tracks",
   events: "Upcoming Events",
   similar: "Similar Artists",
-  profileProvidedBy: "Artist data provided by Spotify, Deezer & Last.fm",
+  profileProvidedBy: "Artist data provided by Spotify, Deezer, MusicBrainz & Wikipedia",
 };
 
 const TRACK: ArtistTopTrack = {
@@ -55,6 +55,7 @@ const PAYLOADS: Record<string, ArtistInfoResponse> = {
       popularity: null,
       followers: null,
       bioSummary: "A bio.",
+      bioUrl: null,
       scrobbles: null,
       similarArtists: [],
     },

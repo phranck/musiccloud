@@ -2,7 +2,7 @@
  * Formats a non-negative integer count into a compact human-readable string,
  * collapsing thousands to `K` and millions to `M` with one decimal place.
  *
- * Shared by the artist profile stats (followers, scrobbles) and the CC track
+ * Shared by the artist profile stats (followers) and the CC track
  * details card (listens, downloads, favorites, …) so both render counts the same
  * way. Values below 1,000 are returned verbatim.
  *

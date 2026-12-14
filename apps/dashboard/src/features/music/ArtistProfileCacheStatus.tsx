@@ -30,10 +30,16 @@ const STATE_CLASS: Record<ArtistProfileCacheState, string> = {
   [ArtistProfileCacheStateValue.Failed]: "text-[var(--ds-danger-text)]",
 };
 
-/** Spotify and Deezer are streaming services with a shared label. Last.fm is a profile source only. */
+/**
+ * The name each profile source is listed under. Spotify and Deezer are streaming
+ * services with a shared label. MusicBrainz, Wikipedia and Last.fm are profile
+ * sources only. Last.fm is listed for stored profiles that still name it.
+ */
 const PROVIDER_LABEL: Record<ArtistProfileProvider, string> = {
   spotify: getPlatformLabel(Service.Spotify),
   deezer: getPlatformLabel(Service.Deezer),
+  musicbrainz: "MusicBrainz",
+  wikipedia: "Wikipedia",
   lastfm: "Last.fm",
 };
 

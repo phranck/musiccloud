@@ -62,6 +62,7 @@ describe("buildCcArtistInfo", () => {
       imageUrl: "https://usercontent.jamendo.com/artist.jpg",
       genres: ["jazz", "piano"],
       bioSummary: "An English bio.",
+      bioUrl: null,
       popularity: null,
       followers: null,
       scrobbles: null,

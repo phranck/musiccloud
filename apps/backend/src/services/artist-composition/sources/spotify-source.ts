@@ -3,7 +3,7 @@
  * and no longer sends genres, popularity or followers, and the top-tracks
  * endpoint is gone. This source therefore contributes the picture and, where
  * Spotify still sends them, the genres. An empty genre list counts as missing
- * in the merge, so Last.fm supplies the genres and Deezer and Last.fm the rest.
+ * in the merge, so MusicBrainz supplies the genres then.
  *
  * Returns null when the Spotify token is not configured or the artist
  * search yields no artist of that name, and throws when Spotify did not
