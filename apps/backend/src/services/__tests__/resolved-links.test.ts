@@ -38,6 +38,16 @@ describe("toStoredLinks", () => {
       { service: "spotify", url: CLEAN_URL, confidence: 0.9, matchMethod: "isrc", externalId: "abc" },
     ]);
   });
+
+  /**
+   * A YouTube album is a playlist, so its `list` parameter is the address of
+   * the album and has to survive the stripping every stored link goes through.
+   */
+  it("stores a YouTube album link with its playlist id", () => {
+    const albumUrl = "https://music.youtube.com/playlist?list=OLAK5uy_k-hEURafyudUOfdMDqalsXn4G6ci_5yeM";
+    const album = { ...resolved, service: "youtube-music", url: albumUrl };
+    expect(toStoredLinks([album], { stripTracking: true })[0].url).toBe(albumUrl);
+  });
 });
 
 describe("fromCachedLinks", () => {

@@ -63,12 +63,13 @@ export const MUSIC_LINK_SOURCES: Readonly<Record<Exclude<ServiceId, typeof Servi
 const SOURCES = Object.entries(MUSIC_LINK_SOURCES) as [ServiceId, MusicLinkSource][];
 
 /**
- * The service a hostname belongs to.
+ * The service a hostname belongs to, short-link hosts included.
  *
  * @param hostname - A hostname, in any case.
- * @returns The service, or `null` when no service serves links from it.
+ * @returns The service, or `null` when no service in
+ *   {@link MUSIC_LINK_SOURCES} serves links from it.
  */
-function serviceOfHost(hostname: string): ServiceId | null {
+export function musicLinkServiceOfHost(hostname: string): ServiceId | null {
   const host = hostname.toLowerCase();
   for (const [service, source] of SOURCES) {
     if (source.hosts.includes(host) || source.shortLinkHosts?.includes(host)) return service;
@@ -86,7 +87,7 @@ function serviceOfHost(hostname: string): ServiceId | null {
  */
 export function detectMusicLinkService(url: string): ServiceId | null {
   const parsed = parseLinkCandidate(url);
-  return parsed ? serviceOfHost(parsed.hostname) : null;
+  return parsed ? musicLinkServiceOfHost(parsed.hostname) : null;
 }
 
 /**
@@ -107,7 +108,7 @@ export function isMusicLink(url: string): boolean {
  * @returns `true` for a host the backend may fetch a link from.
  */
 export function isMusicLinkHost(hostname: string): boolean {
-  return serviceOfHost(hostname) !== null;
+  return musicLinkServiceOfHost(hostname) !== null;
 }
 
 /**

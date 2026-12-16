@@ -1,4 +1,12 @@
-import { ENDPOINTS, type ErrorCode, isMusicLinkHost, parseJamendoLink } from "@musiccloud/shared";
+import {
+  ENDPOINTS,
+  type ErrorCode,
+  isMusicLinkHost,
+  musicLinkServiceOfHost,
+  parseJamendoLink,
+  Service,
+  type ServiceId,
+} from "@musiccloud/shared";
 
 /**
  * Whether an input may enter the resolve pipeline as a link.
@@ -66,47 +74,104 @@ export function validateMusicUrl(input: string): UrlValidationResult {
   return { valid: true };
 }
 
+/**
+ * Parameters that only record where a link was shared or clicked, whatever
+ * host they appear on: campaign tags, ad click ids, the share token `si` and
+ * referral markers. {@link stripTrackingParams} removes them from every link.
+ */
+const UNIVERSAL_TRACKING_PARAMS: readonly string[] = [
+  "utm_source",
+  "utm_medium",
+  "utm_campaign",
+  "utm_content",
+  "utm_term",
+  "fbclid",
+  "gclid",
+  "ttclid",
+  "twclid",
+  "igshid",
+  "msclkid",
+  "si",
+  "ref",
+  "referral",
+  "app_destination",
+];
+
+/**
+ * Parameters of a YouTube link that say how a video was reached and played,
+ * such as the position `index` in a playlist and the start time `t`. None of
+ * them is part of an address. The playlist itself is
+ * {@link YOUTUBE_PLAYLIST_PARAM}, which is an address on one page and context
+ * on all others.
+ */
+const YOUTUBE_PLAYBACK_PARAMS: readonly string[] = ["feature", "pp", "index", "t", "start_radio", "playnext"];
+
+/**
+ * Parameters that carry no address on one service's links, such as the locale
+ * `l` on Apple Music. Their names are short and generic, and on any other
+ * service the same name may be part of the address, so
+ * {@link stripTrackingParams} removes each list only from links on that
+ * service's hosts in `MUSIC_LINK_SOURCES`. A service without an entry loses
+ * only {@link UNIVERSAL_TRACKING_PARAMS}.
+ */
+const SERVICE_TRACKING_PARAMS: Partial<Record<ServiceId, readonly string[]>> = {
+  [Service.Spotify]: ["context", "nd", "dl_branch", "feature"],
+  [Service.AppleMusic]: ["l"],
+  [Service.YouTube]: YOUTUBE_PLAYBACK_PARAMS,
+  [Service.YouTubeMusic]: YOUTUBE_PLAYBACK_PARAMS,
+};
+
+/** The services whose links follow YouTube's `/watch` and `/playlist` scheme. */
+const YOUTUBE_SERVICES: ReadonlySet<ServiceId> = new Set([Service.YouTube, Service.YouTubeMusic]);
+
+/**
+ * The path of a YouTube playlist page. An album on YouTube and YouTube Music
+ * is such a page, so the album links the resolver stores point at it.
+ */
+const YOUTUBE_PLAYLIST_PATH = "/playlist";
+
+/**
+ * The parameter that names a YouTube playlist. On {@link YOUTUBE_PLAYLIST_PATH}
+ * it is the address of the page. On every other YouTube page it says which
+ * playlist a video was opened from.
+ */
+const YOUTUBE_PLAYLIST_PARAM = "list";
+
+/**
+ * The parameters that carry no part of a link's address.
+ *
+ * @param link - The parsed link.
+ * @returns {@link UNIVERSAL_TRACKING_PARAMS}, the entry of the link's service in
+ *   {@link SERVICE_TRACKING_PARAMS}, and {@link YOUTUBE_PLAYLIST_PARAM} for a
+ *   YouTube link that is not a playlist page.
+ */
+function trackingParamsOf(link: URL): readonly string[] {
+  const service = musicLinkServiceOfHost(link.hostname);
+  if (service === null) return UNIVERSAL_TRACKING_PARAMS;
+
+  const params = [...UNIVERSAL_TRACKING_PARAMS, ...(SERVICE_TRACKING_PARAMS[service] ?? [])];
+  if (YOUTUBE_SERVICES.has(service) && link.pathname !== YOUTUBE_PLAYLIST_PATH) params.push(YOUTUBE_PLAYLIST_PARAM);
+  return params;
+}
+
+/**
+ * Reduces a link to the form that addresses its page: tracking parameters go,
+ * and a locale prefix or an alternative host is replaced by the canonical one.
+ *
+ * The result is the key a pasted link is looked up under, and it is what the
+ * resolvers store and answer for each service's link through `toStoredLinks`
+ * and `toApiLinks`. A parameter that is part of an address therefore has to
+ * survive, which is why {@link trackingParamsOf} decides per service and page
+ * what is removed.
+ *
+ * @param url - A link as a person pasted it or as an adapter built it.
+ * @returns The canonical link, or `url` unchanged when it does not parse.
+ */
 export function stripTrackingParams(url: string): string {
   try {
     const parsed = new URL(url);
 
-    // Universal tracking params to remove across all services
-    const paramsToRemove = [
-      // UTM
-      "utm_source",
-      "utm_medium",
-      "utm_campaign",
-      "utm_content",
-      "utm_term",
-      // Social/ad click IDs
-      "fbclid",
-      "gclid",
-      "ttclid",
-      "twclid",
-      "igshid",
-      "msclkid",
-      // Service-specific session/sharing tokens
-      "si", // Spotify
-      "context", // Spotify
-      "nd", // Spotify
-      "dl_branch", // Spotify
-      "feature", // YouTube/Spotify
-      // YouTube non-essential params (only v= is needed for /watch)
-      "list",
-      "index",
-      "t",
-      "start_radio",
-      "pp",
-      "playnext",
-      // Apple Music locale param
-      "l",
-      // Generic
-      "ref",
-      "referral",
-      "app_destination",
-    ];
-
-    for (const param of paramsToRemove) {
+    for (const param of trackingParamsOf(parsed)) {
       parsed.searchParams.delete(param);
     }
 
