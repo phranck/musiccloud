@@ -709,7 +709,7 @@ export async function fetchPublishedContentPages(clientIp?: string): Promise<Pub
 }
 
 /**
- * Fetch artist-info aggregate (multi-source fan count / Last.fm plays / similar
+ * Fetch artist-info aggregate (profile, top tracks, events and similar
  * artists). `artistEntityId` selects an exact normalized artist identity when
  * available. Returns the raw `Response` so the Astro proxy at
  * `pages/api/artist-info.ts` can stream the JSON body straight through

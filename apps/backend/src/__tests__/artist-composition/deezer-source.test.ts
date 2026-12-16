@@ -7,7 +7,7 @@ vi.mock("../../lib/infra/fetch.js", () => ({
 }));
 
 import { UpstreamUnavailableError } from "../../lib/infra/upstream-unavailable";
-import { fetchDeezerArtistPartial } from "../../services/artist-composition/sources/deezer-source";
+import { fetchDeezerArtist } from "../../services/artist-composition/sources/deezer-source";
 
 function jsonResponse(body: unknown, status = 200): Response {
   return {
@@ -36,6 +36,8 @@ const TOP_TRACK = {
   artist: { name: "Slowdive" },
 };
 
+const RELATED_ARTISTS = { data: [{ name: "Ride" }, { name: "Lush" }], total: 2 };
+
 function routeDeezerCalls(opts: {
   search?: unknown;
   searchStatus?: number;
@@ -43,6 +45,8 @@ function routeDeezerCalls(opts: {
   fansStatus?: number;
   topTracks?: unknown;
   topTracksStatus?: number;
+  related?: unknown;
+  relatedStatus?: number;
 }): void {
   fetchWithTimeoutMock.mockImplementation(async (url: string) => {
     if (url.includes("/search/artist")) {
@@ -50,6 +54,9 @@ function routeDeezerCalls(opts: {
     }
     if (url.includes("/top")) {
       return jsonResponse(opts.topTracks ?? { data: [] }, opts.topTracksStatus ?? 200);
+    }
+    if (url.includes("/related")) {
+      return jsonResponse(opts.related ?? { data: [], total: 0 }, opts.relatedStatus ?? 200);
     }
     if (url.includes("/artist/")) {
       return jsonResponse(opts.fans ?? FAN_RESPONSE, opts.fansStatus ?? 200);
@@ -66,19 +73,20 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
-describe("fetchDeezerArtistPartial", () => {
-  it("returns Partial with __source 'deezer', imageUrl, followers, topTracks", async () => {
+describe("fetchDeezerArtist", () => {
+  it("returns the Deezer artist id and a partial with imageUrl, followers and topTracks", async () => {
     routeDeezerCalls({
       search: { data: [SEARCH_HIT] },
       fans: FAN_RESPONSE,
       topTracks: { data: [TOP_TRACK] },
     });
 
-    const partial = await fetchDeezerArtistPartial("Slowdive");
+    const artist = await fetchDeezerArtist("Slowdive");
     const topTracksUrl = String(fetchWithTimeoutMock.mock.calls.find(([url]) => String(url).includes("/top"))?.[0]);
 
     expect(topTracksUrl).toContain("limit=5");
-    expect(partial).toMatchObject({
+    expect(artist?.id).toBe(SEARCH_HIT.id);
+    expect(artist?.partial).toMatchObject({
       __source: "deezer",
       imageUrl: SEARCH_HIT.picture_xl,
       followers: 250000,
@@ -93,9 +101,25 @@ describe("fetchDeezerArtistPartial", () => {
     });
   });
 
+  it("names the artists Deezer lists as related", async () => {
+    routeDeezerCalls({ search: { data: [SEARCH_HIT] }, related: RELATED_ARTISTS });
+
+    const partial = (await fetchDeezerArtist("Slowdive"))?.partial;
+    const relatedUrl = String(fetchWithTimeoutMock.mock.calls.find(([url]) => String(url).includes("/related"))?.[0]);
+
+    expect(relatedUrl).toContain(`/artist/${SEARCH_HIT.id}/related?limit=5`);
+    expect(partial?.similarArtists).toEqual(["Ride", "Lush"]);
+  });
+
+  it("rejects when Deezer answers the related artists without their list", async () => {
+    routeDeezerCalls({ search: { data: [SEARCH_HIT] }, related: { id: SEARCH_HIT.id } });
+
+    await expect(fetchDeezerArtist("Slowdive")).rejects.toBeInstanceOf(UpstreamUnavailableError);
+  });
+
   it("returns null when search yields no hit", async () => {
     routeDeezerCalls({ search: { data: [] } });
-    expect(await fetchDeezerArtistPartial("Nobody")).toBeNull();
+    expect(await fetchDeezerArtist("Nobody")).toBeNull();
   });
 
   it("returns Partial with null followers when Deezer has no fan count", async () => {
@@ -105,7 +129,7 @@ describe("fetchDeezerArtistPartial", () => {
       topTracks: { data: [] },
     });
 
-    const partial = await fetchDeezerArtistPartial("Slowdive");
+    const partial = (await fetchDeezerArtist("Slowdive"))?.partial;
     expect(partial?.followers).toBeNull();
     expect(partial?.imageUrl).toBe(SEARCH_HIT.picture_xl);
   });
@@ -121,6 +145,6 @@ describe("fetchDeezerArtistPartial", () => {
       topTracks: { data: [] },
     });
 
-    await expect(fetchDeezerArtistPartial("Slowdive")).rejects.toBeInstanceOf(UpstreamUnavailableError);
+    await expect(fetchDeezerArtist("Slowdive")).rejects.toBeInstanceOf(UpstreamUnavailableError);
   });
 });

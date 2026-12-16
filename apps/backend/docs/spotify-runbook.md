@@ -18,8 +18,8 @@ musiccloud keeps those product features through other sources:
 | Product field | Primary source | Fallback |
 |---|---|---|
 | Album label | Deezer `album.label` | Apple Music `recordLabel` |
-| Artist popularity | Last.fm `stats.listeners` | `null` |
-| Artist followers | Deezer `nb_fan` | Last.fm `stats.listeners` |
+| Artist popularity | none, the field is `null` | |
+| Artist followers | Deezer `nb_fan` | `null` |
 | Track ISRC | Spotify `external_ids.isrc` | Deezer / Apple Music / other ISRC-capable adapters |
 | Album UPC | Spotify `external_ids.upc` | Apple Music / Deezer / other UPC-capable adapters |
 
@@ -67,6 +67,5 @@ pnpm --filter @musiccloud/backend typecheck
 - 401 or 403 usually means token/client credential issues.
 - If ISRC search misses, check market/catalog restrictions before adjusting
   matching.
-- If artist reach numbers disappear, verify Deezer fan-count and Last.fm
-  listener calls before changing Spotify code.
+- If the artist fan count disappears, verify the Deezer fan-count call before changing Spotify code.
 - Spotify URL detection is order-independent in the registry.

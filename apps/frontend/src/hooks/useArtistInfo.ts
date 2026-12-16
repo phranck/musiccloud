@@ -12,7 +12,7 @@ import {
 } from "@/lib/share/artist-info-client";
 
 /** CC artist-info fetches mirror Jamendo live (~4 throttled calls), so they get a
- *  wider budget than the fast commercial Last.fm lookup. */
+ *  wider budget than the fast commercial lookup. */
 const CC_ARTIST_FETCH_TIMEOUT_MS = 20000;
 
 /**

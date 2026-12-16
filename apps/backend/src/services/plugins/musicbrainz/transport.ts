@@ -7,13 +7,14 @@
  * `acquireMusicBrainzSlot()` in `./rate-limit.ts`. Exceeding it produces 503
  * with `Retry-After`. The gate is mandatory, so no request bypasses it.
  *
- * User-Agent: required by MusicBrainz. Built from the `MUSICBRAINZ_CONTACT`
- * env var, defaulting to a project-level contact when unset.
+ * User-Agent: required by MusicBrainz. `contactUserAgent` builds it from the
+ * `MUSICBRAINZ_CONTACT` env var, defaulting to a project-level contact when unset.
  *
- * The adapter and the artist identity enrichment both import from here, so
- * they share one request gate and one contact `User-Agent`.
+ * The adapter, the artist identity enrichment and the Artist Info genres all
+ * import from here, so they share one request gate and one contact `User-Agent`.
  */
 
+import { contactUserAgent } from "../../../lib/infra/contact-user-agent.js";
 import { fetchWithTimeout } from "../../../lib/infra/fetch";
 import { log } from "../../../lib/infra/logger";
 import { sleep } from "../../../lib/infra/throttle";
@@ -29,22 +30,8 @@ const MAX_503_RETRIES = 1;
 const DEFAULT_503_RETRY_AFTER_MS = 1100;
 /** The longest wait before retrying a 503, whatever `Retry-After` asks for. */
 const MAX_503_RETRY_AFTER_MS = 5000;
-/** The contact MusicBrainz sees in the `User-Agent` when `MUSICBRAINZ_CONTACT` is unset. */
-const DEFAULT_CONTACT = "musiccloud@layered.work";
 /** Milliseconds in one second, for a `Retry-After` given in seconds. */
 const MS_PER_SECOND = 1000;
-
-/**
- * Builds the `User-Agent` MusicBrainz requires, naming the application and a
- * contact address.
- *
- * @returns `musiccloud/1.0 ( <contact> )`, with the contact read from
- *   `MUSICBRAINZ_CONTACT` on every call and `DEFAULT_CONTACT` when it is unset.
- */
-function userAgent(): string {
-  const contact = process.env.MUSICBRAINZ_CONTACT ?? DEFAULT_CONTACT;
-  return `musiccloud/1.0 ( ${contact} )`;
-}
 
 /**
  * Reads how long to wait before retrying a 503 from its `Retry-After` header.
@@ -88,7 +75,7 @@ export async function mbFetch(endpoint: string): Promise<Response> {
     await acquireMusicBrainzSlot();
     const response = await fetchWithTimeout(
       url,
-      { headers: { "User-Agent": userAgent(), Accept: "application/json" } },
+      { headers: { "User-Agent": contactUserAgent(), Accept: "application/json" } },
       TIMEOUT_MS,
     );
 

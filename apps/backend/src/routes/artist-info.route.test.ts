@@ -60,6 +60,7 @@ const PROFILE = {
   popularity: null,
   followers: null,
   bioSummary: "A profile",
+  bioUrl: null,
   scrobbles: null,
   similarArtists: [],
 };
@@ -229,6 +230,7 @@ describe("GET /api/v1/artist-info entity identity", () => {
           popularity: null,
           followers: null,
           bioSummary: null,
+          bioUrl: null,
           scrobbles: null,
           similarArtists: ["Related Artist"],
         },

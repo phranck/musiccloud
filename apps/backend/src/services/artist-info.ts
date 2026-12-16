@@ -2,11 +2,11 @@
  * Artist Info service.
  *
  * Profile + top-tracks come from the generic artist-composition layer:
- * each source (Spotify, Deezer, Last.fm) returns a tagged Partial of a
- * canonical record, the merge strategy picks per-field winners, and a
- * trivial mapper translates the canonical record into the public
- * ArtistProfile shape. Spotify is one source among several, so an outage on
- * any single source no longer blanks the response.
+ * each source (Spotify, Deezer, MusicBrainz, Wikipedia) returns a tagged
+ * Partial of a canonical record, the merge strategy picks per-field winners,
+ * and a trivial mapper translates the canonical record into the public
+ * ArtistProfile shape. No field depends on a single source being up except
+ * the ones only that source has.
  *
  * Tour dates (Bandsintown + Ticketmaster) keep their own pipeline; that
  * is a different data domain (event listings, not artist identity).
@@ -16,20 +16,26 @@
  * (`artist-info-cache.ts`) must not store the first as if it were the second.
  */
 
-import type { ArtistEvent, ArtistProfile, ArtistProfileProvider, ArtistTopTrack } from "@musiccloud/shared";
+import {
+  ARTIST_PROFILE_PROVIDERS,
+  type ArtistEvent,
+  type ArtistProfile,
+  type ArtistProfileProvider,
+  type ArtistTopTrack,
+} from "@musiccloud/shared";
 import { createSingleFlight } from "../lib/concurrency.js";
 import { fetchWithTimeout } from "../lib/infra/fetch.js";
 import { log } from "../lib/infra/logger.js";
 import { UpstreamUnavailableError } from "../lib/infra/upstream-unavailable.js";
-import { sanitizeArtistProfile } from "./artist-bio-sanitizer.js";
 import { mergeArtistPartials, pickSourceForField } from "./artist-composition/merge.js";
-import { fetchDeezerArtistPartial } from "./artist-composition/sources/deezer-source.js";
-import { fetchLastFmArtistPartial } from "./artist-composition/sources/lastfm-source.js";
+import { type DeezerArtist, fetchDeezerArtist } from "./artist-composition/sources/deezer-source.js";
+import { fetchMusicBrainzArtistPartial } from "./artist-composition/sources/musicbrainz-source.js";
 import { fetchSpotifyArtistPartial } from "./artist-composition/sources/spotify-source.js";
+import { fetchWikipediaArtistPartial } from "./artist-composition/sources/wikipedia-source.js";
 import { ARTIST_MERGE_STRATEGY } from "./artist-composition/strategy.js";
-import type { ArtistPartial, CanonicalArtist } from "./artist-composition/types.js";
+import type { ArtistPartial, ArtistSource, CanonicalArtist } from "./artist-composition/types.js";
 import { cacheArtistImage } from "./artist-images.js";
-import { searchDeezerTrackForArtist } from "./plugins/deezer/track-search.js";
+import { findWikidataArtistItem } from "./plugins/wikidata/artist-item.js";
 
 const BANDSINTOWN_BASE = "https://rest.bandsintown.com";
 const TICKETMASTER_BASE = "https://app.ticketmaster.com/discovery/v2";
@@ -100,50 +106,89 @@ async function settleSources<Value>(
 // ─── Profile + Top Tracks (generic composition) ──────────────────────────────
 
 /**
- * Profile and top tracks both read the Deezer and Last.fm partials, and a cold
- * artist column fetches both sections at once. Sharing the running fetch per
- * artist name means each partial is requested once for that column, not twice.
+ * Profile and top tracks both read the Deezer artist, and a cold artist
+ * column fetches both sections at once. Sharing the running fetch per artist
+ * name means the artist is requested once for that column, not twice.
  */
-const deezerPartialOnce = createSingleFlight<string, ArtistPartial | null>();
-const lastFmPartialOnce = createSingleFlight<string, ArtistPartial | null>();
+const deezerArtistOnce = createSingleFlight<string, DeezerArtist | null>();
 
-function sharedDeezerPartial(name: string): Promise<ArtistPartial | null> {
-  return deezerPartialOnce(name, () => fetchDeezerArtistPartial(name));
+/**
+ * Reads the Deezer artist of a name, joining a fetch already running for the
+ * same name.
+ *
+ * @param name - The artist name.
+ * @returns The Deezer artist, or `null` when Deezer knows no such artist.
+ */
+function sharedDeezerArtist(name: string): Promise<DeezerArtist | null> {
+  return deezerArtistOnce(name, () => fetchDeezerArtist(name));
 }
 
-function sharedLastFmPartial(name: string): Promise<ArtistPartial | null> {
-  return lastFmPartialOnce(name, () => fetchLastFmArtistPartial(name));
+/**
+ * Reads the partial out of a Deezer artist.
+ *
+ * @param artist - The Deezer artist, or `null` when Deezer knows none of the name.
+ * @returns The artist's partial, or `null` for no artist.
+ */
+function deezerPartialOf(artist: DeezerArtist | null): ArtistPartial | null {
+  return artist?.partial ?? null;
 }
 
+/** How many genres a profile shows. */
+const PROFILE_GENRE_LIMIT = 3;
+
+/** How many similar artists a profile lists. */
+const PROFILE_SIMILAR_ARTIST_LIMIT = 5;
+
+/**
+ * Translates the merged canonical artist into the public profile shape.
+ *
+ * @param canonical - The merged artist.
+ * @returns The profile. `popularity` and `scrobbles` are `null`, because no
+ *   source supplies them.
+ */
 function mapCanonicalToArtistProfile(canonical: CanonicalArtist): ArtistProfile {
   return {
     imageUrl: canonical.imageUrl,
-    genres: canonical.genres.slice(0, 3),
-    popularity: canonical.popularity,
+    genres: canonical.genres.slice(0, PROFILE_GENRE_LIMIT),
+    popularity: null,
     followers: canonical.followers,
     bioSummary: canonical.bioSummary,
-    scrobbles: canonical.scrobbles,
-    similarArtists: canonical.similarArtists.slice(0, 5),
+    bioUrl: canonical.bioUrl,
+    scrobbles: null,
+    similarArtists: canonical.similarArtists.slice(0, PROFILE_SIMILAR_ARTIST_LIMIT),
   };
 }
 
+/**
+ * A composed profile together with the sources it was taken from.
+ *
+ * @property profile - The profile as the public API serves it.
+ * @property providers - The sources that supplied at least one shown field,
+ *   in the order of `ARTIST_PROFILE_PROVIDERS`.
+ */
 export interface ArtistProfileSnapshot {
   profile: ArtistProfile;
   providers: ArtistProfileProvider[];
 }
 
+/** The profile fields whose source counts as a provider of the profile. */
 const PROFILE_FIELDS = [
   "imageUrl",
   "genres",
-  "popularity",
   "followers",
   "bioSummary",
-  "scrobbles",
   "similarArtists",
 ] as const satisfies ReadonlyArray<keyof CanonicalArtist>;
 
-const PROFILE_PROVIDER_ORDER: ArtistProfileProvider[] = ["spotify", "deezer", "lastfm"];
-
+/**
+ * Merges the partials of an artist into a profile and names the sources that
+ * supplied its fields.
+ *
+ * @param partials - One entry per source, `null` for a source that has
+ *   nothing or failed.
+ * @param artistName - The artist name the partials were fetched for.
+ * @returns The snapshot, or `null` when no source supplied a usable field.
+ */
 export function composeArtistProfileSnapshot(
   partials: Array<ArtistPartial | null>,
   artistName: string,
@@ -151,20 +196,17 @@ export function composeArtistProfileSnapshot(
   if (partials.every((partial) => partial === null)) return null;
 
   const merged = mergeArtistPartials(partials, ARTIST_MERGE_STRATEGY, artistName);
-  const composedProfile = mapCanonicalToArtistProfile(merged);
-  const profile = sanitizeArtistProfile(composedProfile) ?? composedProfile;
-  const selectedProviders = new Set(
+  const profile = mapCanonicalToArtistProfile(merged);
+  const selectedProviders = new Set<ArtistProfileProvider>(
     PROFILE_FIELDS.filter((field) => isUsableProfileValue(profile[field]))
       .map((field) => pickSourceForField(partials, ARTIST_MERGE_STRATEGY, field))
-      .filter(
-        (source): source is ArtistProfileProvider => source === "spotify" || source === "deezer" || source === "lastfm",
-      ),
+      .filter((source): source is ArtistSource => source !== null),
   );
   if (selectedProviders.size === 0) return null;
 
   return {
     profile,
-    providers: PROFILE_PROVIDER_ORDER.filter((provider) => selectedProviders.has(provider)),
+    providers: ARTIST_PROFILE_PROVIDERS.filter((provider) => selectedProviders.has(provider)),
   };
 }
 
@@ -176,9 +218,16 @@ function isUsableProfileValue(value: ArtistProfile[keyof ArtistProfile]): boolea
 }
 
 /**
- * Composes an artist's profile from Spotify, Deezer and Last.fm.
+ * Composes an artist's profile from Spotify, Deezer, MusicBrainz and
+ * Wikipedia.
  *
- * @param artistName - The artist name sent to every source.
+ * Spotify and Deezer find the artist by name. The Wikidata item of the Deezer
+ * artist then names the MusicBrainz artist and the Wikipedia article, so the
+ * genres and the biography describe the artist whose picture and songs the
+ * profile shows. The MusicBrainz and Wikipedia sources fail together when
+ * Deezer or the search for the item does.
+ *
+ * @param artistName - The artist name sent to Spotify and Deezer.
  * @returns The snapshot, `null` when no source knows the artist, and whether
  *   every source answered.
  */
@@ -186,11 +235,14 @@ export async function fetchArtistProfileSnapshot(
   artistName: string,
 ): Promise<ArtistInfoFetch<ArtistProfileSnapshot | null>> {
   try {
+    const deezerArtist = sharedDeezerArtist(artistName);
+    const wikidataItem = deezerArtist.then((artist) => (artist ? findWikidataArtistItem(artist.id) : null));
     const { values: partials, complete } = await settleSources(
       [
         ["spotify", fetchSpotifyArtistPartial(artistName)],
-        ["deezer", sharedDeezerPartial(artistName)],
-        ["lastfm", sharedLastFmPartial(artistName)],
+        ["deezer", deezerArtist.then(deezerPartialOf)],
+        ["musicbrainz", wikidataItem.then(fetchMusicBrainzArtistPartial)],
+        ["wikipedia", wikidataItem.then(fetchWikipediaArtistPartial)],
       ],
       "artist_profile_fetch",
     );
@@ -226,51 +278,19 @@ export async function fetchArtistProfile(artistName: string): Promise<ArtistProf
 }
 
 /**
- * Reads an artist's top tracks from Deezer, falling back to Last.fm, and looks
- * Last.fm tracks up on Deezer for their cover.
+ * Reads an artist's top tracks from Deezer.
  *
- * @param artistName - The artist name sent to every source.
- * @returns The tracks, and whether every source and every cover lookup answered.
+ * @param artistName - The artist name sent to Deezer.
+ * @returns The tracks, and whether Deezer answered.
  */
 export async function fetchArtistTopTracks(artistName: string): Promise<ArtistInfoFetch<ArtistTopTrack[]>> {
   try {
-    const { values: partials, complete: sourcesComplete } = await settleSources(
-      [
-        ["deezer", sharedDeezerPartial(artistName)],
-        ["lastfm", sharedLastFmPartial(artistName)],
-      ],
+    const { values: partials, complete } = await settleSources(
+      [["deezer", sharedDeezerArtist(artistName).then(deezerPartialOf)]],
       "artist_top_tracks_fetch",
     );
     const merged = mergeArtistPartials(partials, ARTIST_MERGE_STRATEGY, artistName);
-
-    // Last.fm-fallback tracks have artworkUrl=null (Last.fm API does not
-    // expose cover URLs). Try a per-track Deezer search to recover cover,
-    // album, duration, and Deezer URL. Tracks that already have artwork
-    // (Deezer source) and tracks with no Deezer match pass through unchanged.
-    let enrichmentComplete = true;
-    const enriched = await Promise.all(
-      merged.topTracks.map(async (track) => {
-        if (track.artworkUrl !== null) return track;
-        try {
-          const enrichment = await searchDeezerTrackForArtist(track.title, track.artists[0] ?? artistName);
-          return enrichment ? { ...track, ...enrichment } : track;
-        } catch (error) {
-          enrichmentComplete = false;
-          log.deviation(
-            {
-              component: "ArtistInfo",
-              errorCode: "MC-API-0004",
-              operation: "artist_top_track_cover_lookup",
-              outcome: "track_without_cover",
-              source: "deezer",
-            },
-            error,
-          );
-          return track;
-        }
-      }),
-    );
-    return { value: enriched, complete: sourcesComplete && enrichmentComplete };
+    return { value: merged.topTracks, complete };
   } catch (err) {
     log.debug("ArtistInfo", "fetchArtistTopTracks error:", err instanceof Error ? err.message : String(err));
     return { value: [], complete: false };

@@ -44,10 +44,9 @@ export function mergeArtistPartials(
     name: artistName,
     imageUrl: pick("imageUrl"),
     genres: pick("genres") ?? (arrayDefault("genres") as string[]),
-    popularity: pick("popularity"),
     followers: pick("followers"),
-    scrobbles: pick("scrobbles"),
     bioSummary: pick("bioSummary"),
+    bioUrl: pick("bioUrl"),
     similarArtists: pick("similarArtists") ?? (arrayDefault("similarArtists") as string[]),
     topTracks: pick("topTracks") ?? (arrayDefault("topTracks") as CanonicalArtist["topTracks"]),
   };

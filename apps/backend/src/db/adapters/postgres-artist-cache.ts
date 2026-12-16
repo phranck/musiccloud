@@ -8,10 +8,11 @@
  * using that module.
  */
 
+import { type ArtistProfile, isArtistProfileProvider } from "@musiccloud/shared";
 import type { Pool } from "pg";
 import { CACHE_TTL_MS } from "../../lib/config.js";
 import type { ArtistCacheData, ArtistCacheIdentity, ArtistCacheRow } from "../repository.js";
-import { dateToMs, isArtistProfileProvider, safeParseJson } from "./postgres-shared.js";
+import { dateToMs, safeParseJson } from "./postgres-shared.js";
 
 /** Raw `artist_cache` row as the cache SELECT returns it, before its JSON columns are parsed. */
 interface ArtistCacheRowDb {
@@ -23,6 +24,20 @@ interface ArtistCacheRowDb {
   tracks_updated_at: Date | null;
   profile_updated_at: Date | null;
   events_updated_at: Date | null;
+}
+
+/**
+ * Reads a stored profile blob into the profile shape the API serves.
+ *
+ * A profile stored before the `bioUrl` field existed has no such key, while
+ * the response schema requires every key. The missing key is read as `null`.
+ *
+ * @param stored - The `profile` column as stored, or `null` when the row has none.
+ * @returns The profile with every key present, or `null` when nothing usable is stored.
+ */
+function readStoredProfile(stored: string | null): ArtistProfile | null {
+  const profile = safeParseJson<(Omit<ArtistProfile, "bioUrl"> & { bioUrl?: string | null }) | null>(stored, null);
+  return profile === null ? null : { ...profile, bioUrl: profile.bioUrl ?? null };
 }
 
 /**
@@ -52,7 +67,7 @@ export async function findArtistCache(pool: Pool, identity: ArtistCacheIdentity)
 
   return {
     artistName: row.artist_name,
-    profile: safeParseJson(row.profile, null),
+    profile: readStoredProfile(row.profile),
     profileProviders: (row.profile_providers ?? []).filter(isArtistProfileProvider),
     topTracks: safeParseJson(row.top_tracks, []),
     events: safeParseJson(row.events, []),

@@ -1,12 +1,14 @@
 # MusicBrainz Adapter Runbook
 
-Last reviewed: 2026-10-12
+Last reviewed: 2026-12-14
 
 ## Purpose
 
 MusicBrainz is a metadata-only resolver source. It enriches tracks, albums, and artists with canonical identifiers such as MBID, ISWC, ISNI, ISRC, and UPC. It is not a streaming service and is hidden from public playable platform links.
 
 It is also the source of artist lifecycle dates and band memberships, which the artist identity enrichment records. See [Artist identity enrichment](#artist-identity-enrichment).
+
+Artist Info reads an artist's genres from MusicBrainz. See [Artist Info genres](#artist-info-genres).
 
 ## Auth And Env
 
@@ -46,9 +48,15 @@ The keyed operations `GET /api/v1/artists/events`, `GET /api/v1/artists/{artistE
 
 The dashboard shows the same facts per entity under Music, Artist Entities, each with its source and when that source was read. `GET /api/admin/artist-entities/:id` serves that page, and `services/artist-identity/admin.ts` builds its answer.
 
+## Artist Info Genres
+
+An artist profile takes its genres from MusicBrainz when Spotify sends none. `services/plugins/musicbrainz/artist-genres.ts` reads them with `/ws/2/artist/<mbid>?inc=genres`, the most voted first. The MusicBrainz id comes from the Wikidata item of the profile's Deezer artist, so there is no search by name here either. [Artist Composition Architecture](../artist-composition-architecture.md) describes the whole chain.
+
+This lookup runs whatever the `service_plugins` switch says, like the identity enrichment.
+
 ## Operational Notes
 
-Every MusicBrainz call, the adapter's and the enrichment's, goes through `mbFetch()`. That helper enforces the 1 request per second gate, sets User-Agent and JSON headers, and retries one transient `503` using `Retry-After`.
+Every MusicBrainz call, the adapter's, the enrichment's and Artist Info's, goes through `mbFetch()`. That helper enforces the 1 request per second gate, sets User-Agent and JSON headers, and retries one transient `503` using `Retry-After`.
 
 Malformed JSON is parsed through `parseMusicBrainzJson()`. Direct ID lookups throw controlled service errors. Search lookups return empty results so the resolver chain can continue.
 
@@ -64,10 +72,11 @@ Malformed JSON is parsed through `parseMusicBrainzJson()`. Direct ID lookups thr
 
 - `pnpm --filter @musiccloud/backend test:run musicbrainz`
 - `pnpm --filter @musiccloud/backend test:run artist-identity`
+- `pnpm --filter @musiccloud/backend test:run artist-info.test.ts artist-composition`
 - `pnpm --filter @musiccloud/backend test:run external-ids`
 - `pnpm --filter @musiccloud/backend test:run url-parser`
 - `pnpm --filter @musiccloud/backend typecheck`
 
 ## Maintenance
 
-Review this runbook whenever MusicBrainz URL validation, rate limiting, JSON handling, identifier mapping, enablement, resolver integration, or the identity enrichment changes.
+Review this runbook whenever MusicBrainz URL validation, rate limiting, JSON handling, identifier mapping, enablement, resolver integration, the identity enrichment, or the Artist Info genres change.

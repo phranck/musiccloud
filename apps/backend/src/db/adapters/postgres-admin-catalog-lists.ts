@@ -7,7 +7,11 @@
  * keep using that module.
  */
 
-import { type ArtistProfileManualRefreshSummary, classifyArtistProfileCacheStatus } from "@musiccloud/shared";
+import {
+  type ArtistProfileManualRefreshSummary,
+  classifyArtistProfileCacheStatus,
+  isArtistProfileProvider,
+} from "@musiccloud/shared";
 import type { Pool } from "pg";
 import type {
   AlbumListItem,
@@ -24,7 +28,6 @@ import {
   artistNamePreferenceOrder,
   type CountRow,
   dateToMs,
-  isArtistProfileProvider,
   safeParseArray,
   safeParseArtistCredits,
   TRACK_ARTIST_FIELDS_SELECT,

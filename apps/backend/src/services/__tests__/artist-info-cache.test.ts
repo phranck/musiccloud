@@ -14,6 +14,7 @@ const PROFILE: ArtistProfile = {
   popularity: null,
   followers: null,
   bioSummary: "A profile",
+  bioUrl: null,
   scrobbles: null,
   similarArtists: [],
 };

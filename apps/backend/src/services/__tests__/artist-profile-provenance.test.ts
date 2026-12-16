@@ -16,9 +16,13 @@ describe("artist profile provenance", () => {
         followers: 420,
       },
       {
-        __source: "lastfm",
+        __source: "musicbrainz",
+        genres: ["house"],
+      },
+      {
+        __source: "wikipedia",
         bioSummary: "A useful biography",
-        scrobbles: 9_000,
+        bioUrl: "https://en.wikipedia.org/wiki/Artist_One",
       },
     ];
 
@@ -29,9 +33,18 @@ describe("artist profile provenance", () => {
       genres: ["electronic"],
       followers: 420,
       bioSummary: "A useful biography",
-      scrobbles: 9_000,
+      bioUrl: "https://en.wikipedia.org/wiki/Artist_One",
     });
-    expect(snapshot?.providers).toEqual(["spotify", "deezer", "lastfm"]);
+    expect(snapshot?.providers).toEqual(["spotify", "deezer", "wikipedia"]);
+  });
+
+  it("names MusicBrainz when Spotify has no genres", () => {
+    const partials: ArtistPartial[] = [
+      { __source: "spotify", imageUrl: "https://spotify.test/image.jpg", genres: [] },
+      { __source: "musicbrainz", genres: ["house"] },
+    ];
+
+    expect(composeArtistProfileSnapshot(partials, "Artist One")?.providers).toEqual(["spotify", "musicbrainz"]);
   });
 
   it("omits available providers that do not win any profile field", () => {
@@ -45,43 +58,27 @@ describe("artist profile provenance", () => {
         imageUrl: "https://deezer.test/image.jpg",
       },
       {
-        __source: "lastfm",
-        topTracks: [],
+        __source: "musicbrainz",
+        genres: [],
       },
     ];
 
     expect(composeArtistProfileSnapshot(partials, "Artist Two")?.providers).toEqual(["deezer"]);
   });
 
-  it("omits providers whose selected fields are removed by profile sanitization", () => {
-    const partials: ArtistPartial[] = [
-      {
-        __source: "deezer",
-        imageUrl: "https://deezer.test/image.jpg",
-      },
-      {
-        __source: "lastfm",
-        bioSummary: "There are at least 3 artists with this name.",
-        scrobbles: 9_000,
-        similarArtists: ["Wrong Artist"],
-      },
-    ];
+  it("leaves the listener and play counts empty, which no source supplies", () => {
+    const partials: ArtistPartial[] = [{ __source: "deezer", followers: 420 }];
 
-    const snapshot = composeArtistProfileSnapshot(partials, "Ambiguous Artist");
-
-    expect(snapshot?.profile).toMatchObject({
-      imageUrl: "https://deezer.test/image.jpg",
-      bioSummary: null,
+    expect(composeArtistProfileSnapshot(partials, "Artist One")?.profile).toMatchObject({
+      popularity: null,
       scrobbles: null,
-      similarArtists: [],
     });
-    expect(snapshot?.providers).toEqual(["deezer"]);
   });
 
   it("returns null when partials contain no usable stored profile field", () => {
     const partials: ArtistPartial[] = [
       {
-        __source: "lastfm",
+        __source: "deezer",
         topTracks: [],
       },
     ];

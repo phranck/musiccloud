@@ -4,9 +4,10 @@
  * Registered unauthenticated in `server.ts`. Consumed by the artist card
  * React island on share pages and the artist detail pages.
  *
- * Upstream data (Deezer top tracks, Last.fm + Spotify profile, Bandsintown
- * + Ticketmaster events) is gathered in `services/artist-info.ts`; this
- * route is the caching and enrichment layer around it.
+ * Upstream data (Deezer top tracks, a profile from Spotify, Deezer,
+ * MusicBrainz and Wikipedia, Bandsintown + Ticketmaster events) is gathered in
+ * `services/artist-info.ts`; this route is the caching and enrichment layer
+ * around it.
  *
  * ## Per-section TTLs
  *
@@ -20,7 +21,7 @@
  * | `events`    | 24 h | Tour dates can add, reschedule, or cancel daily   |
  *
  * Having one TTL per section means a daily event refresh does not burn
- * the Spotify / Last.fm rate budget that the weekly profile refresh sits
+ * the Spotify and MusicBrainz rate budget that the profile refresh sits
  * on. When any section is stale, only that section is refetched; the
  * fresh sections are reused from cache. A profile or a top-track list fetched
  * before the artist name match of the Deezer and Spotify sources also counts
@@ -65,7 +66,7 @@
  * Every track (both `topTracks` and the similar-artists tracks) gets a
  * `shortId` attached when we can map its Deezer URL to one of our own
  * resolved tracks. This is deliberately NOT cached alongside the
- * Last.fm/Deezer payload: a user may have resolved the artist's track
+ * Deezer payload: a user may have resolved the artist's track
  * after the cache entry was written, and the card should show the
  * short-link immediately once the resolve exists.
  */
@@ -236,7 +237,7 @@ export default async function artistInfoRoutes(app: FastifyInstance) {
       if (explicitProfileRefresh || !hasProfile) {
         synchronousRefreshes.push(
           artistInfoRefreshCoordinator.refresh(ArtistInfoSection.Profile, profileInput).then((value) => {
-            profile = sanitizeArtistProfile(value as typeof profile);
+            profile = value as typeof profile;
           }),
         );
       } else if (staleProfile) {
