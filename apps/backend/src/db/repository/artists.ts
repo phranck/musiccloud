@@ -53,7 +53,13 @@ export interface PersistArtistData {
 
 // ─── Artist Cache Types ───────────────────────────────────────────────────────
 
-/** Artist cache row shape returned or accepted by the database repository layer. */
+/**
+ * Artist cache row shape returned or accepted by the database repository layer.
+ *
+ * Each `*Complete` flag is `false` when a failed source left that section
+ * without data, and `true` otherwise. `services/artist-info-cache.ts` fetches
+ * an incomplete section again after a short window.
+ */
 export interface ArtistCacheRow {
   artistName: string;
   topTracks: ArtistTopTrack[];
@@ -63,6 +69,9 @@ export interface ArtistCacheRow {
   tracksUpdatedAt: number;
   profileUpdatedAt: number;
   eventsUpdatedAt: number;
+  tracksComplete: boolean;
+  profileComplete: boolean;
+  eventsComplete: boolean;
 }
 
 /** Stable identity used to address an artist-info cache record. */
@@ -82,6 +91,12 @@ export interface ArtistCacheData {
   profileUpdatedAt?: number;
   tracksUpdatedAt?: number;
   eventsUpdatedAt?: number;
+  /** Whether `profile` is complete; written with that section only. Default `true`. */
+  profileComplete?: boolean;
+  /** Whether `topTracks` is complete; written with that section only. Default `true`. */
+  tracksComplete?: boolean;
+  /** Whether `events` is complete; written with that section only. Default `true`. */
+  eventsComplete?: boolean;
 }
 
 /** Exact normalized artist identity used by the artist-info route. */

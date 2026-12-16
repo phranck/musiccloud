@@ -1,5 +1,5 @@
 import { ARTIST_PROFILE_TTL_MS, type ArtistEvent, type ArtistProfile, type ArtistTopTrack } from "@musiccloud/shared";
-import type { ArtistCacheData, ArtistCacheIdentity, TrackRepository } from "../db/repository.js";
+import type { ArtistCacheData, ArtistCacheIdentity, ArtistCacheRow, TrackRepository } from "../db/repository.js";
 import { createSingleFlight } from "../lib/concurrency.js";
 import { log } from "../lib/infra/logger.js";
 import {
@@ -8,6 +8,7 @@ import {
   fetchArtistEvents,
   fetchArtistProfileSnapshot,
   fetchArtistTopTracks,
+  fillUnansweredProfileFields,
 } from "./artist-info.js";
 
 export const ArtistInfoSection = {
@@ -21,10 +22,10 @@ type ArtistInfoSectionValue = ArtistProfile | ArtistTopTrack[] | ArtistEvent[] |
 type ArtistInfoSectionFetchValue = ArtistProfileSnapshot | ArtistTopTrack[] | ArtistEvent[] | null;
 
 /**
- * How long a stored section counts as fresh. The sections change at different
- * rates: chart positions move weekly, bios and similar artists hardly at all,
- * and tour dates daily. A stale section is served and refreshed in the
- * background.
+ * How long a stored complete section counts as fresh. The sections change at
+ * different rates: chart positions move weekly, bios and similar artists
+ * hardly at all, and tour dates daily. A stale section is served and refreshed
+ * in the background.
  */
 export const ARTIST_INFO_SECTION_TTL_MS: Record<ArtistInfoSection, number> = {
   [ArtistInfoSection.Profile]: ARTIST_PROFILE_TTL_MS,
@@ -33,11 +34,23 @@ export const ARTIST_INFO_SECTION_TTL_MS: Record<ArtistInfoSection, number> = {
 };
 
 /**
- * How soon a section fetched while a source was failing is fetched again. It
- * is stored only when nothing was stored before, and dated so that it turns
- * stale after this window instead of after the section's full TTL.
+ * How long a stored incomplete section counts as fresh. A section a failed
+ * source left without data is fetched again after this window instead of
+ * after its full TTL in {@link ARTIST_INFO_SECTION_TTL_MS}.
  */
 export const INCOMPLETE_SECTION_RETRY_MS = 15 * 60 * 1000;
+
+/**
+ * What the cache records about a stored section besides its data.
+ *
+ * @property updatedAt - When the section was fetched, in epoch milliseconds.
+ * @property complete - `false` when a failed source left the section without
+ *   data, see `ArtistInfoFetch` in `artist-info.ts`.
+ */
+export interface StoredSectionState {
+  updatedAt: number;
+  complete: boolean;
+}
 
 /**
  * When the artist name match of the Deezer and Spotify sources reached
@@ -69,23 +82,25 @@ const SECTIONS_FETCHED_BEFORE_NAME_MATCH: ReadonlySet<ArtistInfoSection> = new S
 /**
  * Whether a stored section is due for a background refresh.
  *
- * A section is stale once it is older than its TTL in
- * {@link ARTIST_INFO_SECTION_TTL_MS}. A profile or a top-track list fetched
+ * A complete section is stale once it is older than its TTL in
+ * {@link ARTIST_INFO_SECTION_TTL_MS}, an incomplete one once it is older than
+ * {@link INCOMPLETE_SECTION_RETRY_MS}. A profile or a top-track list fetched
  * before {@link ARTIST_NAME_MATCH_DEPLOYED_AT_MS} is stale at once, because it
- * may describe a different artist. Its refresh stores the request time, so it
- * counts as fresh afterwards and refreshes only once.
+ * may describe a different artist. Every refresh stores the request time, so
+ * such a section refreshes only once.
  *
- * @param section - The section the timestamp belongs to.
- * @param updatedAt - When the stored section was fetched, in epoch milliseconds.
+ * @param section - The section the state belongs to.
+ * @param stored - When the stored section was fetched and whether it is complete.
  * @param now - The request time, in epoch milliseconds.
  * @returns `true` when the section is served as stored and refreshed in the background.
  */
-export function isArtistInfoSectionStale(section: ArtistInfoSection, updatedAt: number, now: number): boolean {
-  if (now - updatedAt > ARTIST_INFO_SECTION_TTL_MS[section]) return true;
-  return SECTIONS_FETCHED_BEFORE_NAME_MATCH.has(section) && updatedAt < ARTIST_NAME_MATCH_DEPLOYED_AT_MS;
+export function isArtistInfoSectionStale(section: ArtistInfoSection, stored: StoredSectionState, now: number): boolean {
+  const lifetimeMs = stored.complete ? ARTIST_INFO_SECTION_TTL_MS[section] : INCOMPLETE_SECTION_RETRY_MS;
+  if (now - stored.updatedAt > lifetimeMs) return true;
+  return SECTIONS_FETCHED_BEFORE_NAME_MATCH.has(section) && stored.updatedAt < ARTIST_NAME_MATCH_DEPLOYED_AT_MS;
 }
 
-type ArtistInfoCacheRepository = Pick<TrackRepository, "saveArtistCache">;
+type ArtistInfoCacheRepository = Pick<TrackRepository, "findArtistCache" | "saveArtistCache">;
 
 interface RefreshInput {
   repo: ArtistInfoCacheRepository;
@@ -94,11 +109,6 @@ interface RefreshInput {
   requestId?: string;
   /** Refresh-start version. An older task may not overwrite a newer task. */
   startedAt: number;
-  /**
-   * Whether the cache already holds this section. A fetch that a failing
-   * source left incomplete never replaces a stored section.
-   */
-  hasStoredValue: boolean;
 }
 
 interface ArtistInfoRefreshDependencies {
@@ -112,11 +122,20 @@ function cacheIdentityKey(identity: ArtistCacheIdentity): string {
   return identity.kind === "entity" ? `entity:${identity.artistEntityId}` : `name:${identity.artistName}`;
 }
 
+/**
+ * Builds the cache write of one section.
+ *
+ * @param section - The section to write.
+ * @param input - The refresh the value belongs to. Its start time dates the section.
+ * @param value - The section data to store.
+ * @param complete - Whether no failed source left the section without data.
+ * @returns The payload for `saveArtistCache`, holding this section only.
+ */
 function sectionCacheData(
   section: ArtistInfoSection,
   input: RefreshInput,
   value: ArtistInfoSectionFetchValue,
-  updatedAt: number,
+  complete: boolean,
 ): ArtistCacheData {
   const base = { identity: input.identity, artistName: input.artistName };
   if (section === ArtistInfoSection.Profile) {
@@ -125,13 +144,49 @@ function sectionCacheData(
       ...base,
       profile: snapshot?.profile ?? null,
       profileProviders: snapshot?.providers ?? [],
-      profileUpdatedAt: updatedAt,
+      profileUpdatedAt: input.startedAt,
+      profileComplete: complete,
     };
   }
   if (section === ArtistInfoSection.TopTracks) {
-    return { ...base, topTracks: value as ArtistTopTrack[], tracksUpdatedAt: updatedAt };
+    return {
+      ...base,
+      topTracks: value as ArtistTopTrack[],
+      tracksUpdatedAt: input.startedAt,
+      tracksComplete: complete,
+    };
   }
-  return { ...base, events: value as ArtistEvent[], eventsUpdatedAt: updatedAt };
+  return { ...base, events: value as ArtistEvent[], eventsUpdatedAt: input.startedAt, eventsComplete: complete };
+}
+
+/**
+ * Gives an incompletely fetched section the data the cache already holds, so
+ * a failing source takes nothing away.
+ *
+ * A profile keeps the stored value of each unanswered field, see
+ * `fillUnansweredProfileFields`. A list has no fields: a stored list with
+ * entries is kept whole, because the fetched one can lack the failed source's
+ * entries.
+ *
+ * @param section - The section that was fetched.
+ * @param fetched - The incomplete section data.
+ * @param stored - The artist's cache row, or `null` when there is none.
+ * @returns The section data to store and serve.
+ */
+function withStoredData(
+  section: ArtistInfoSection,
+  fetched: ArtistInfoSectionFetchValue,
+  stored: ArtistCacheRow | null,
+): ArtistInfoSectionFetchValue {
+  if (stored === null) return fetched;
+  if (section === ArtistInfoSection.Profile) {
+    return fillUnansweredProfileFields(
+      fetched as ArtistProfileSnapshot,
+      stored.profile ? { profile: stored.profile, providers: stored.profileProviders } : null,
+    );
+  }
+  const storedList = section === ArtistInfoSection.TopTracks ? stored.topTracks : stored.events;
+  return storedList.length > 0 ? storedList : fetched;
 }
 
 function sectionPublicValue(section: ArtistInfoSection, value: ArtistInfoSectionFetchValue): ArtistInfoSectionValue {
@@ -144,13 +199,13 @@ function sectionPublicValue(section: ArtistInfoSection, value: ArtistInfoSection
  * the concurrency boundary deterministic in tests while the exported default
  * instance owns live in-process single-flight state.
  *
- * A complete fetch is stored with its start time. An incomplete one, where a
- * source failed instead of answering, never replaces a stored section, because
- * an outage would otherwise be remembered as "this artist has no top tracks"
- * for a week. Without a stored section it is stored dated so that it turns
- * stale after {@link INCOMPLETE_SECTION_RETRY_MS}: the column shows what
- * could be fetched, and the next request after the window refreshes it in the
- * background.
+ * Every fetch is stored with its start time. An incomplete one, where a failed
+ * source left the section without data, first takes over what the cache holds
+ * for the missing part (see {@link withStoredData}), because an outage would
+ * otherwise be remembered as "this artist has no top tracks". It is stored as
+ * incomplete, so it turns stale after {@link INCOMPLETE_SECTION_RETRY_MS}: the
+ * column shows everything that could be fetched, and the next request after
+ * the window refreshes it in the background.
  */
 export function createArtistInfoRefreshCoordinator(dependencies: ArtistInfoRefreshDependencies) {
   const refreshOnce = createSingleFlight<string, ArtistInfoSectionValue>();
@@ -167,21 +222,19 @@ export function createArtistInfoRefreshCoordinator(dependencies: ArtistInfoRefre
 
   function refresh(section: ArtistInfoSection, input: RefreshInput): Promise<ArtistInfoSectionValue> {
     return refreshOnce(`${cacheIdentityKey(input.identity)}:${section}`, async () => {
-      const { value, complete } = await fetchSection(section, input.artistName);
-      if (section === ArtistInfoSection.Profile && value === null) return null;
+      const { value: fetched, complete } = await fetchSection(section, input.artistName);
+      if (section === ArtistInfoSection.Profile && fetched === null) return null;
 
-      if (complete) {
-        await input.repo.saveArtistCache(sectionCacheData(section, input, value, input.startedAt));
-      } else {
-        if (!input.hasStoredValue) {
-          const retryAt = input.startedAt - ARTIST_INFO_SECTION_TTL_MS[section] + INCOMPLETE_SECTION_RETRY_MS;
-          await input.repo.saveArtistCache(sectionCacheData(section, input, value, retryAt));
-        }
+      const value = complete
+        ? fetched
+        : withStoredData(section, fetched, await input.repo.findArtistCache(input.identity));
+      await input.repo.saveArtistCache(sectionCacheData(section, input, value, complete));
+      if (!complete) {
         dependencies.logDeviation({
           component: "ArtistInfo",
           errorCode: "MC-API-0004",
           operation: `artist_info_${section}_refresh`,
-          outcome: input.hasStoredValue ? "stored_section_kept" : "short_lived_section_stored",
+          outcome: "incomplete_section_stored",
           requestId: input.requestId,
           cacheIdentity: cacheIdentityKey(input.identity),
         });

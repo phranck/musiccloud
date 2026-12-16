@@ -344,12 +344,25 @@ describe("fetchArtistTopTracks", () => {
 });
 
 describe("sources that fail", () => {
-  it("reports a profile as incomplete when a source failed instead of answering", async () => {
+  it("reports a profile as complete when other sources supplied the fields of the failed one", async () => {
     route({ ...ALL_SOURCES, spotify: "throw" });
 
     const { value, complete } = await fetchArtistProfileSnapshot("Daft Punk");
 
+    expect(value?.profile.imageUrl).toBe(DEEZER_SEARCH_HIT.data[0].picture_xl);
+    expect(value?.profile.genres).toEqual(["electronic", "house"]);
+    expect(value?.unansweredFields).toEqual([]);
+    expect(complete).toBe(true);
+  });
+
+  it("reports a profile as incomplete when a failed source left a field empty", async () => {
+    route({ ...ALL_SOURCES, spotify: "throw", musicBrainz: { ...MUSICBRAINZ_LOOKUP, genres: [] } });
+
+    const { value, complete } = await fetchArtistProfileSnapshot("Daft Punk");
+
     expect(value?.profile.followers).toBe(DEEZER_FANS.nb_fan);
+    expect(value?.profile.genres).toEqual([]);
+    expect(value?.unansweredFields).toEqual(["genres"]);
     expect(complete).toBe(false);
   });
 
@@ -369,6 +382,7 @@ describe("sources that fail", () => {
     expect(value?.profile.genres).toEqual(["electronic", "house"]);
     expect(value?.profile.bioSummary).toBeNull();
     expect(value?.providers).toEqual(["deezer", "musicbrainz"]);
+    expect(value?.unansweredFields).toEqual(["bioSummary"]);
     expect(complete).toBe(false);
   });
 
@@ -379,6 +393,7 @@ describe("sources that fail", () => {
 
     expect(value?.profile.genres).toEqual([]);
     expect(value?.profile.bioSummary).toBe(WIKIPEDIA_BIO);
+    expect(value?.unansweredFields).toEqual(["genres"]);
     expect(complete).toBe(false);
   });
 
@@ -389,6 +404,7 @@ describe("sources that fail", () => {
 
     expect(value?.profile.followers).toBe(DEEZER_FANS.nb_fan);
     expect(value?.profile.bioSummary).toBeNull();
+    expect(value?.unansweredFields).toEqual(["bioSummary"]);
     expect(complete).toBe(false);
   });
 

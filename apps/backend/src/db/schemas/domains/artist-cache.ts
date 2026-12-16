@@ -1,5 +1,5 @@
 import { sql } from "drizzle-orm";
-import { check, index, pgTable, text, timestamp } from "drizzle-orm/pg-core";
+import { boolean, check, index, pgTable, text, timestamp } from "drizzle-orm/pg-core";
 import { adminUsers } from "./admin-users.js";
 import { artistEntities } from "./artist-identity.js";
 
@@ -7,7 +7,11 @@ import { artistEntities } from "./artist-identity.js";
 /**
  * Cached artist-info payloads from external enrichment services.
  * Stores JSON profile, top-track and event payloads with independent freshness
- * timestamps for lazy refreshes.
+ * timestamps for lazy refreshes. Each payload has a `*_complete` flag: `true`
+ * when every source answered the fetch that wrote it, `false` when one failed.
+ * `services/artist-info-cache.ts` fetches a payload with `false` again after a
+ * short window instead of after its full lifetime. The default `true` covers
+ * the rows written before the flags existed.
  */
 export const artistCache = pgTable(
   "artist_cache",
@@ -21,6 +25,9 @@ export const artistCache = pgTable(
     profileUpdatedAt: timestamp("profile_updated_at", { withTimezone: true }),
     tracksUpdatedAt: timestamp("tracks_updated_at", { withTimezone: true }),
     eventsUpdatedAt: timestamp("events_updated_at", { withTimezone: true }),
+    profileComplete: boolean("profile_complete").notNull().default(true),
+    tracksComplete: boolean("tracks_complete").notNull().default(true),
+    eventsComplete: boolean("events_complete").notNull().default(true),
     createdAt: timestamp("created_at", { withTimezone: true }).notNull(),
     updatedAt: timestamp("updated_at", { withTimezone: true }).notNull(),
   },

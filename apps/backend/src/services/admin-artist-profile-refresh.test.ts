@@ -46,6 +46,9 @@ function cache(): ArtistCacheRow {
     tracksUpdatedAt: 0,
     profileUpdatedAt: STARTED_AT.getTime(),
     eventsUpdatedAt: 0,
+    tracksComplete: true,
+    profileComplete: true,
+    eventsComplete: true,
   };
 }
 

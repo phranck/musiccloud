@@ -37,7 +37,9 @@ vi.mock("../services/artist-info.js", () => ({
 }));
 
 const { default: artistInfoRoutes } = await import("./artist-info.js");
-const { ARTIST_NAME_MATCH_DEPLOYED_AT_MS } = await import("../services/artist-info-cache.js");
+const { ARTIST_NAME_MATCH_DEPLOYED_AT_MS, INCOMPLETE_SECTION_RETRY_MS } = await import(
+  "../services/artist-info-cache.js"
+);
 
 const APPS: Array<ReturnType<typeof Fastify>> = [];
 
@@ -51,6 +53,9 @@ function freshCache(artistName: string) {
     tracksUpdatedAt: now,
     profileUpdatedAt: now,
     eventsUpdatedAt: now,
+    tracksComplete: true,
+    profileComplete: true,
+    eventsComplete: true,
   };
 }
 
@@ -449,6 +454,44 @@ describe("GET /api/v1/artist-info sections fetched before the artist name match"
     expect(response.statusCode).toBe(200);
     expect(mocks.fetchArtistProfileSnapshot).not.toHaveBeenCalled();
     expect(mocks.fetchArtistTopTracks).not.toHaveBeenCalled();
+  });
+});
+
+describe("GET /api/v1/artist-info incomplete sections", () => {
+  /** Stores an incomplete profile for the entity, fetched the given time before the request. */
+  function cacheIncompleteProfile(ageMs: number) {
+    mocks.findArtistCache.mockResolvedValue({
+      ...freshCache("Canonical Artist"),
+      profile: PROFILE,
+      profileUpdatedAt: Date.now() - ageMs,
+      profileComplete: false,
+    });
+  }
+
+  it("serves an incomplete profile without fetching it again inside the retry window", async () => {
+    cacheIncompleteProfile(INCOMPLETE_SECTION_RETRY_MS / 2);
+    const app = await buildApp();
+
+    const response = await app.inject({ method: "GET", url: "/api/v1/artist-info?artistEntityId=artist-entity-1" });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({ profile: PROFILE });
+    expect(mocks.fetchArtistProfileSnapshot).not.toHaveBeenCalled();
+  });
+
+  it("serves an incomplete profile and fetches it again in the background after the retry window", async () => {
+    cacheIncompleteProfile(2 * INCOMPLETE_SECTION_RETRY_MS);
+    const app = await buildApp();
+
+    const response = await app.inject({ method: "GET", url: "/api/v1/artist-info?artistEntityId=artist-entity-1" });
+
+    expect(response.statusCode).toBe(200);
+    expect(response.json()).toMatchObject({ profile: PROFILE });
+    await vi.waitFor(() =>
+      expect(mocks.saveArtistCache).toHaveBeenCalledWith(
+        expect.objectContaining({ profile: PROFILE, profileComplete: true }),
+      ),
+    );
   });
 });
 

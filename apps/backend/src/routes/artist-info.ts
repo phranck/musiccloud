@@ -56,10 +56,10 @@
  *
  * ## Failed sources
  *
- * A section fetched while one of its sources failed is never stored over an
- * existing one, and stored only briefly when there was none (see
- * `services/artist-info-cache.ts`), so an upstream outage does not empty a
- * column for days.
+ * A section a failed source left without data keeps what the cache already
+ * holds for the missing part and is fetched again after 15 minutes instead of
+ * after its TTL (see `services/artist-info-cache.ts`), so an upstream outage
+ * neither empties a column nor is remembered for days.
  *
  * ## shortId enrichment (not cached)
  *
@@ -225,44 +225,57 @@ export default async function artistInfoRoutes(app: FastifyInstance) {
       const hasProfile = Boolean(cached && cached.profileUpdatedAt > 0);
       const hasEvents = Boolean(cached && cached.eventsUpdatedAt > 0);
       const staleTracks =
-        hasTracks && isArtistInfoSectionStale(ArtistInfoSection.TopTracks, cached!.tracksUpdatedAt, now);
+        hasTracks &&
+        isArtistInfoSectionStale(
+          ArtistInfoSection.TopTracks,
+          { updatedAt: cached!.tracksUpdatedAt, complete: cached!.tracksComplete },
+          now,
+        );
       const staleProfile =
-        hasProfile && isArtistInfoSectionStale(ArtistInfoSection.Profile, cached!.profileUpdatedAt, now);
-      const staleEvents = hasEvents && isArtistInfoSectionStale(ArtistInfoSection.Events, cached!.eventsUpdatedAt, now);
-      const profileInput = { ...refreshInput, hasStoredValue: hasProfile };
-      const tracksInput = { ...refreshInput, hasStoredValue: hasTracks };
-      const eventsInput = { ...refreshInput, hasStoredValue: hasEvents };
+        hasProfile &&
+        isArtistInfoSectionStale(
+          ArtistInfoSection.Profile,
+          { updatedAt: cached!.profileUpdatedAt, complete: cached!.profileComplete },
+          now,
+        );
+      const staleEvents =
+        hasEvents &&
+        isArtistInfoSectionStale(
+          ArtistInfoSection.Events,
+          { updatedAt: cached!.eventsUpdatedAt, complete: cached!.eventsComplete },
+          now,
+        );
       const synchronousRefreshes: Promise<void>[] = [];
 
       if (explicitProfileRefresh || !hasProfile) {
         synchronousRefreshes.push(
-          artistInfoRefreshCoordinator.refresh(ArtistInfoSection.Profile, profileInput).then((value) => {
+          artistInfoRefreshCoordinator.refresh(ArtistInfoSection.Profile, refreshInput).then((value) => {
             profile = value as typeof profile;
           }),
         );
       } else if (staleProfile) {
-        void artistInfoRefreshCoordinator.schedule(ArtistInfoSection.Profile, profileInput);
+        void artistInfoRefreshCoordinator.schedule(ArtistInfoSection.Profile, refreshInput);
       }
 
       if (!explicitProfileRefresh) {
         if (!hasTracks) {
           synchronousRefreshes.push(
-            artistInfoRefreshCoordinator.refresh(ArtistInfoSection.TopTracks, tracksInput).then((value) => {
+            artistInfoRefreshCoordinator.refresh(ArtistInfoSection.TopTracks, refreshInput).then((value) => {
               topTracks = value as typeof topTracks;
             }),
           );
         } else if (staleTracks) {
-          void artistInfoRefreshCoordinator.schedule(ArtistInfoSection.TopTracks, tracksInput);
+          void artistInfoRefreshCoordinator.schedule(ArtistInfoSection.TopTracks, refreshInput);
         }
 
         if (!hasEvents) {
           synchronousRefreshes.push(
-            artistInfoRefreshCoordinator.refresh(ArtistInfoSection.Events, eventsInput).then((value) => {
+            artistInfoRefreshCoordinator.refresh(ArtistInfoSection.Events, refreshInput).then((value) => {
               events = value as typeof events;
             }),
           );
         } else if (staleEvents) {
-          void artistInfoRefreshCoordinator.schedule(ArtistInfoSection.Events, eventsInput);
+          void artistInfoRefreshCoordinator.schedule(ArtistInfoSection.Events, refreshInput);
         }
       }
 
@@ -303,14 +316,17 @@ export default async function artistInfoRoutes(app: FastifyInstance) {
             const hasSimilarTracks = Boolean(similarCached && similarCached.tracksUpdatedAt > 0);
             const staleSimilarTracks =
               hasSimilarTracks &&
-              isArtistInfoSectionStale(ArtistInfoSection.TopTracks, similarCached!.tracksUpdatedAt, now);
+              isArtistInfoSectionStale(
+                ArtistInfoSection.TopTracks,
+                { updatedAt: similarCached!.tracksUpdatedAt, complete: similarCached!.tracksComplete },
+                now,
+              );
             const similarRefreshInput = {
               repo,
               identity: similarCacheIdentity,
               artistName: name,
               requestId: request.id,
               startedAt: now,
-              hasStoredValue: hasSimilarTracks,
             };
             // The response does not wait for a similar artist's top tracks:
             // they are fetched in the background and appear from the next

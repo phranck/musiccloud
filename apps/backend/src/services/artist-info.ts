@@ -11,9 +11,10 @@
  * Tour dates (Bandsintown + Ticketmaster) keep their own pipeline; that
  * is a different data domain (event listings, not artist identity).
  *
- * Every section fetch reports whether all of its sources answered. A source
- * that failed is not the same as a source that has nothing, and the cache
- * (`artist-info-cache.ts`) must not store the first as if it were the second.
+ * Every section fetch reports whether a failed source left it without data. A
+ * source that failed is not the same as a source that has nothing, and the
+ * cache (`artist-info-cache.ts`) must not store the first as if it were the
+ * second.
  */
 
 import {
@@ -62,9 +63,10 @@ interface TicketmasterResponse {
  * What one artist-info section fetch produced.
  *
  * @property value - The section data, as complete as the sources allowed.
- * @property complete - False when a source failed rather than answered. The
- *   value may then lack data a later fetch would have, so it must not be
- *   remembered as the artist's real state.
+ * @property complete - False when a failed source left the value without data
+ *   a later fetch can have, so it must not be remembered as the artist's real
+ *   state. A list is incomplete when any of its sources failed. A profile is
+ *   incomplete when it has unanswered fields, see {@link ArtistProfileSnapshot}.
  */
 export interface ArtistInfoFetch<Value> {
   value: Value;
@@ -77,30 +79,31 @@ export interface ArtistInfoFetch<Value> {
  *
  * @param sources - Each source's name and its pending answer.
  * @param operation - The section being fetched, for the log.
- * @returns The answers in source order, and whether every source answered.
+ * @returns The answers in source order, and the names of the sources that failed.
  */
-async function settleSources<Value>(
-  sources: ReadonlyArray<readonly [source: string, answer: Promise<Value>]>,
+async function settleSources<Source extends string, Value>(
+  sources: ReadonlyArray<readonly [source: Source, answer: Promise<Value>]>,
   operation: string,
-): Promise<{ values: Array<Value | null>; complete: boolean }> {
+): Promise<{ values: Array<Value | null>; failedSources: Source[] }> {
   const settled = await Promise.allSettled(sources.map(([, answer]) => answer));
-  let complete = true;
+  const failedSources: Source[] = [];
   const values = settled.map((result, index) => {
     if (result.status === "fulfilled") return result.value;
-    complete = false;
+    const source = sources[index][0];
+    failedSources.push(source);
     log.deviation(
       {
         component: "ArtistInfo",
         errorCode: "MC-API-0004",
         operation,
-        outcome: "section_incomplete",
-        source: sources[index][0],
+        outcome: "source_failed",
+        source,
       },
       result.reason,
     );
     return null;
   });
-  return { values, complete };
+  return { values, failedSources };
 }
 
 // ─── Profile + Top Tracks (generic composition) ──────────────────────────────
@@ -160,18 +163,10 @@ function mapCanonicalToArtistProfile(canonical: CanonicalArtist): ArtistProfile 
 }
 
 /**
- * A composed profile together with the sources it was taken from.
- *
- * @property profile - The profile as the public API serves it.
- * @property providers - The sources that supplied at least one shown field,
- *   in the order of `ARTIST_PROFILE_PROVIDERS`.
+ * The profile fields the sources supply. The source of each counts as a
+ * provider of the profile. `bioUrl` is not listed, because it names the article
+ * of `bioSummary` and always goes with it.
  */
-export interface ArtistProfileSnapshot {
-  profile: ArtistProfile;
-  providers: ArtistProfileProvider[];
-}
-
-/** The profile fields whose source counts as a provider of the profile. */
 const PROFILE_FIELDS = [
   "imageUrl",
   "genres",
@@ -180,6 +175,27 @@ const PROFILE_FIELDS = [
   "similarArtists",
 ] as const satisfies ReadonlyArray<keyof CanonicalArtist>;
 
+/** One member of {@link PROFILE_FIELDS}. */
+export type ArtistProfileField = (typeof PROFILE_FIELDS)[number];
+
+/**
+ * A composed profile together with the sources it was taken from.
+ *
+ * @property profile - The profile as the public API serves it.
+ * @property providers - The sources that supplied at least one shown field,
+ *   in the order of `ARTIST_PROFILE_PROVIDERS`.
+ * @property unansweredFields - The fields that are empty while a source that
+ *   supplies them failed. Empty when every such source answered, which is the
+ *   default. A failed source whose fields another source filled leaves nothing
+ *   unanswered: Spotify failing costs a profile nothing when Deezer has the
+ *   picture and MusicBrainz the genres.
+ */
+export interface ArtistProfileSnapshot {
+  profile: ArtistProfile;
+  providers: ArtistProfileProvider[];
+  unansweredFields: ArtistProfileField[];
+}
+
 /**
  * Merges the partials of an artist into a profile and names the sources that
  * supplied its fields.
@@ -187,11 +203,14 @@ const PROFILE_FIELDS = [
  * @param partials - One entry per source, `null` for a source that has
  *   nothing or failed.
  * @param artistName - The artist name the partials were fetched for.
+ * @param failedSources - The sources that failed instead of answering. None by
+ *   default.
  * @returns The snapshot, or `null` when no source supplied a usable field.
  */
 export function composeArtistProfileSnapshot(
   partials: Array<ArtistPartial | null>,
   artistName: string,
+  failedSources: readonly ArtistSource[] = [],
 ): ArtistProfileSnapshot | null {
   if (partials.every((partial) => partial === null)) return null;
 
@@ -207,14 +226,63 @@ export function composeArtistProfileSnapshot(
   return {
     profile,
     providers: ARTIST_PROFILE_PROVIDERS.filter((provider) => selectedProviders.has(provider)),
+    unansweredFields: PROFILE_FIELDS.filter(
+      (field) =>
+        !isUsableProfileValue(profile[field]) &&
+        ARTIST_MERGE_STRATEGY[field].some((source) => failedSources.includes(source)),
+    ),
   };
 }
 
+/**
+ * Whether a profile field holds something to show.
+ *
+ * @param value - The field's value.
+ * @returns `false` for `null`, `undefined`, a blank text and an empty list.
+ */
 function isUsableProfileValue(value: ArtistProfile[keyof ArtistProfile]): boolean {
   if (value === null || value === undefined) return false;
   if (typeof value === "string") return value.trim().length > 0;
   if (Array.isArray(value)) return value.length > 0;
   return true;
+}
+
+/**
+ * Gives a profile with unanswered fields the values the stored profile has
+ * for them, so a failing source does not take away what an earlier fetch
+ * found. Every other field keeps the fetched value, an empty one included,
+ * because its sources answered.
+ *
+ * @param fetched - The profile as just fetched.
+ * @param stored - The profile the cache holds with its providers, or `null`
+ *   when it holds none.
+ * @returns The fetched snapshot with its unanswered fields filled where the
+ *   stored profile has a value. `bioUrl` comes from the profile `bioSummary`
+ *   comes from. The providers of both profiles are named once a stored value
+ *   is used.
+ */
+export function fillUnansweredProfileFields(
+  fetched: ArtistProfileSnapshot,
+  stored: Pick<ArtistProfileSnapshot, "profile" | "providers"> | null,
+): ArtistProfileSnapshot {
+  if (stored === null) return fetched;
+  const storedFields = fetched.unansweredFields.filter((field) => isUsableProfileValue(stored.profile[field]));
+  if (storedFields.length === 0) return fetched;
+
+  const storedValues: Partial<ArtistProfile> = Object.fromEntries(
+    storedFields.map((field) => [field, stored.profile[field]]),
+  );
+  return {
+    ...fetched,
+    profile: {
+      ...fetched.profile,
+      ...storedValues,
+      bioUrl: storedFields.includes("bioSummary") ? stored.profile.bioUrl : fetched.profile.bioUrl,
+    },
+    providers: ARTIST_PROFILE_PROVIDERS.filter(
+      (provider) => fetched.providers.includes(provider) || stored.providers.includes(provider),
+    ),
+  };
 }
 
 /**
@@ -229,7 +297,8 @@ function isUsableProfileValue(value: ArtistProfile[keyof ArtistProfile]): boolea
  *
  * @param artistName - The artist name sent to Spotify and Deezer.
  * @returns The snapshot, `null` when no source knows the artist, and whether
- *   every source answered.
+ *   it is complete: a snapshot without unanswered fields, or no snapshot
+ *   while every source answered.
  */
 export async function fetchArtistProfileSnapshot(
   artistName: string,
@@ -237,7 +306,7 @@ export async function fetchArtistProfileSnapshot(
   try {
     const deezerArtist = sharedDeezerArtist(artistName);
     const wikidataItem = deezerArtist.then((artist) => (artist ? findWikidataArtistItem(artist.id) : null));
-    const { values: partials, complete } = await settleSources(
+    const { values: partials, failedSources } = await settleSources<ArtistSource, ArtistPartial | null>(
       [
         ["spotify", fetchSpotifyArtistPartial(artistName)],
         ["deezer", deezerArtist.then(deezerPartialOf)],
@@ -246,7 +315,8 @@ export async function fetchArtistProfileSnapshot(
       ],
       "artist_profile_fetch",
     );
-    const snapshot = composeArtistProfileSnapshot(partials, artistName);
+    const snapshot = composeArtistProfileSnapshot(partials, artistName, failedSources);
+    const complete = snapshot ? snapshot.unansweredFields.length === 0 : failedSources.length === 0;
 
     if (snapshot?.profile.imageUrl) {
       const source = pickSourceForField(partials, ARTIST_MERGE_STRATEGY, "imageUrl");
@@ -285,12 +355,12 @@ export async function fetchArtistProfile(artistName: string): Promise<ArtistProf
  */
 export async function fetchArtistTopTracks(artistName: string): Promise<ArtistInfoFetch<ArtistTopTrack[]>> {
   try {
-    const { values: partials, complete } = await settleSources(
+    const { values: partials, failedSources } = await settleSources(
       [["deezer", sharedDeezerArtist(artistName).then(deezerPartialOf)]],
       "artist_top_tracks_fetch",
     );
     const merged = mergeArtistPartials(partials, ARTIST_MERGE_STRATEGY, artistName);
-    return { value: merged.topTracks, complete };
+    return { value: merged.topTracks, complete: failedSources.length === 0 };
   } catch (err) {
     log.debug("ArtistInfo", "fetchArtistTopTracks error:", err instanceof Error ? err.message : String(err));
     return { value: [], complete: false };
@@ -308,7 +378,7 @@ export async function fetchArtistTopTracks(artistName: string): Promise<ArtistIn
 export async function fetchArtistEvents(artistName: string): Promise<ArtistInfoFetch<ArtistEvent[]>> {
   const {
     values: [btEvents, tmEvents],
-    complete,
+    failedSources,
   } = await settleSources(
     [
       ["bandsintown", fetchBandsintownEvents(artistName)],
@@ -328,7 +398,10 @@ export async function fetchArtistEvents(artistName: string): Promise<ArtistInfoF
     }
   }
 
-  return { value: merged.sort((a, b) => a.date.localeCompare(b.date)).slice(0, 5), complete };
+  return {
+    value: merged.sort((a, b) => a.date.localeCompare(b.date)).slice(0, 5),
+    complete: failedSources.length === 0,
+  };
 }
 
 /**
