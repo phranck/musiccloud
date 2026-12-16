@@ -62,7 +62,13 @@ Wikipedia's text is licensed CC BY-SA. Every place that shows `bioSummary` from 
 
 An artist without a Wikidata item for its Deezer id, or without an English article, has no biography. An artist Deezer does not know has neither biography nor MusicBrainz genres.
 
-`settleSources` waits for all sources and reports whether each one answered. A profile with a failed source is marked incomplete, and `services/artist-info-cache.ts` stores it only for a short time and never over a complete one.
+## When a source fails
+
+`settleSources` waits for all sources and names the ones that failed. A failed source makes a profile incomplete only when it leaves a field empty that it supplies. The snapshot lists those fields as `unansweredFields`. Spotify failing leaves nothing unanswered when Deezer has the picture and MusicBrainz the genres, so that profile is complete.
+
+`services/artist-info-cache.ts` stores every fetch with its time and with a flag that says whether it is complete (`profile_complete`, `tracks_complete` and `events_complete` in `artist_cache`). A complete section is fetched again after its TTL, an incomplete one after 15 minutes.
+
+Before an incomplete profile is stored, `fillUnansweredProfileFields` gives each unanswered field the value the stored profile has for it. Every other field takes the fetched value, because its sources answered. An incomplete top-track or event list keeps the stored list when that one has entries. A failing source therefore neither empties what an earlier fetch found nor holds back what the other sources found now.
 
 `fetchArtistTopTracks` reads the Deezer partial alone. A cold artist column fetches the profile and the top tracks at once, and both share one running Deezer fetch per artist name.
 

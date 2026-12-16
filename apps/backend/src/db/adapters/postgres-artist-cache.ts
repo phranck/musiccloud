@@ -24,6 +24,9 @@ interface ArtistCacheRowDb {
   tracks_updated_at: Date | null;
   profile_updated_at: Date | null;
   events_updated_at: Date | null;
+  tracks_complete: boolean;
+  profile_complete: boolean;
+  events_complete: boolean;
 }
 
 /**
@@ -47,7 +50,8 @@ function readStoredProfile(stored: string | null): ArtistProfile | null {
  * The three blobs and their per-field timestamps are partial: a row may
  * have only `profile` populated, only `top_tracks`, etc., depending on
  * which sub-cache last fetched the artist. The `*UpdatedAt` fields are
- * `0` when their corresponding blob has not been written yet.
+ * `0` when their corresponding blob has not been written yet, and the
+ * `*Complete` fields are then `true`, the column default.
  *
  * @param pool - Postgres connection pool.
  * @param identity - Cache identity. Entity identities use a namespace that is
@@ -57,7 +61,8 @@ function readStoredProfile(stored: string | null): ArtistProfile | null {
 export async function findArtistCache(pool: Pool, identity: ArtistCacheIdentity): Promise<ArtistCacheRow | null> {
   const result = await pool.query(
     `SELECT artist_name, profile, profile_providers, top_tracks, events,
-            profile_updated_at, tracks_updated_at, events_updated_at
+            profile_updated_at, tracks_updated_at, events_updated_at,
+            profile_complete, tracks_complete, events_complete
      FROM artist_cache WHERE id = $1`,
     [artistCacheId(identity)],
   );
@@ -74,6 +79,9 @@ export async function findArtistCache(pool: Pool, identity: ArtistCacheIdentity)
     profileUpdatedAt: row.profile_updated_at ? dateToMs(row.profile_updated_at) : 0,
     tracksUpdatedAt: row.tracks_updated_at ? dateToMs(row.tracks_updated_at) : 0,
     eventsUpdatedAt: row.events_updated_at ? dateToMs(row.events_updated_at) : 0,
+    profileComplete: row.profile_complete,
+    tracksComplete: row.tracks_complete,
+    eventsComplete: row.events_complete,
   };
 }
 
@@ -141,7 +149,9 @@ export async function findArtistInfoAliasByShortId(
  * Distinguishes "field omitted" from "field set to null" via
  * `Object.hasOwn`: only blobs whose key is present on `data` are
  * written, so partial updates do not clobber sibling blobs that were
- * cached by a previous call.
+ * cached by a previous call. A blob's timestamp and its completeness flag
+ * are written with it and under the same condition: the stored blob is not
+ * newer than the one being written.
  *
  * @param pool - Postgres connection pool.
  * @param data - Partial cache payload.
@@ -160,8 +170,9 @@ export async function saveArtistCache(pool: Pool, data: ArtistCacheData): Promis
     `INSERT INTO artist_cache (
       id, artist_name, profile, profile_providers, top_tracks, events,
       profile_updated_at, tracks_updated_at, events_updated_at,
-      created_at, updated_at
-    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11)
+      created_at, updated_at,
+      profile_complete, tracks_complete, events_complete
+    ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $15, $16, $17)
     ON CONFLICT (id) DO UPDATE SET
       artist_name = EXCLUDED.artist_name,
       profile = CASE WHEN $12 AND (artist_cache.profile_updated_at IS NULL OR artist_cache.profile_updated_at <= EXCLUDED.profile_updated_at) THEN EXCLUDED.profile ELSE artist_cache.profile END,
@@ -170,6 +181,9 @@ export async function saveArtistCache(pool: Pool, data: ArtistCacheData): Promis
       events = CASE WHEN $14 AND (artist_cache.events_updated_at IS NULL OR artist_cache.events_updated_at <= EXCLUDED.events_updated_at) THEN EXCLUDED.events ELSE artist_cache.events END,
       profile_updated_at = CASE WHEN $12 AND (artist_cache.profile_updated_at IS NULL OR artist_cache.profile_updated_at <= EXCLUDED.profile_updated_at) THEN EXCLUDED.profile_updated_at ELSE artist_cache.profile_updated_at END,
       tracks_updated_at = CASE WHEN $13 AND (artist_cache.tracks_updated_at IS NULL OR artist_cache.tracks_updated_at <= EXCLUDED.tracks_updated_at) THEN EXCLUDED.tracks_updated_at ELSE artist_cache.tracks_updated_at END,
+      profile_complete = CASE WHEN $12 AND (artist_cache.profile_updated_at IS NULL OR artist_cache.profile_updated_at <= EXCLUDED.profile_updated_at) THEN EXCLUDED.profile_complete ELSE artist_cache.profile_complete END,
+      tracks_complete = CASE WHEN $13 AND (artist_cache.tracks_updated_at IS NULL OR artist_cache.tracks_updated_at <= EXCLUDED.tracks_updated_at) THEN EXCLUDED.tracks_complete ELSE artist_cache.tracks_complete END,
+      events_complete = CASE WHEN $14 AND (artist_cache.events_updated_at IS NULL OR artist_cache.events_updated_at <= EXCLUDED.events_updated_at) THEN EXCLUDED.events_complete ELSE artist_cache.events_complete END,
       events_updated_at = CASE WHEN $14 AND (artist_cache.events_updated_at IS NULL OR artist_cache.events_updated_at <= EXCLUDED.events_updated_at) THEN EXCLUDED.events_updated_at ELSE artist_cache.events_updated_at END,
       updated_at = EXCLUDED.updated_at`,
     [
@@ -187,6 +201,9 @@ export async function saveArtistCache(pool: Pool, data: ArtistCacheData): Promis
       hasProfile,
       hasTopTracks,
       hasEvents,
+      data.profileComplete ?? true,
+      data.tracksComplete ?? true,
+      data.eventsComplete ?? true,
     ],
   );
 }

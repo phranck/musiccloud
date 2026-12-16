@@ -115,6 +115,52 @@ describe("artist-info entity repository helpers", () => {
     expect(params?.[6]).toEqual(new Date(1_000));
   });
 
+  it("reads the completeness of each section", async () => {
+    const query = vi.fn().mockResolvedValue({
+      rows: [
+        {
+          artist_name: "Canonical Artist",
+          profile: null,
+          profile_providers: [],
+          top_tracks: null,
+          events: null,
+          profile_updated_at: null,
+          tracks_updated_at: null,
+          events_updated_at: null,
+          profile_complete: false,
+          tracks_complete: true,
+          events_complete: false,
+        },
+      ],
+    });
+    const pool = { query } as unknown as Pool;
+
+    await expect(findArtistCache(pool, { kind: "entity", artistEntityId: "artist-entity-1" })).resolves.toMatchObject({
+      profileComplete: false,
+      tracksComplete: true,
+      eventsComplete: false,
+    });
+  });
+
+  it("writes a section's completeness with the section and under its date condition", async () => {
+    const query = vi.fn().mockResolvedValue({ rows: [] });
+    const pool = { query } as unknown as Pool;
+
+    await saveArtistCache(pool, {
+      identity: { kind: "entity", artistEntityId: "artist-entity-1" },
+      artistName: "Canonical Artist",
+      profile: null,
+      profileUpdatedAt: 1_000,
+      profileComplete: false,
+    });
+
+    const [sql, params] = query.mock.calls[0] ?? [];
+    expect(sql).toContain(
+      "profile_complete = CASE WHEN $12 AND (artist_cache.profile_updated_at IS NULL OR artist_cache.profile_updated_at <= EXCLUDED.profile_updated_at) THEN EXCLUDED.profile_complete",
+    );
+    expect(params?.slice(14)).toEqual([false, true, true]);
+  });
+
   it("does not update profile provenance for a sibling section write", async () => {
     const query = vi.fn().mockResolvedValue({ rows: [] });
     const pool = { query } as unknown as Pool;
