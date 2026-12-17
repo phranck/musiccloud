@@ -17,12 +17,15 @@ import { PagedListFooter } from "@/components/ui/PagedListFooter";
 import { PanelHeadline } from "@/components/ui/PanelHeadline";
 import { discoveryCopy } from "@/copy/discovery";
 import { usePagedList } from "@/hooks/usePagedList";
+import { useSearchPanel } from "@/hooks/useSearchHistory";
 import { animateSlideUp, killEntranceTweens } from "@/lib/motion/entrances";
+import type { SearchPosition } from "@/lib/types/app";
 import type { DisambiguationCandidate } from "@/lib/types/disambiguation";
 import { cn } from "@/lib/utils";
 
 interface DisambiguationPanelProps {
   candidates: DisambiguationCandidate[];
+  position?: SearchPosition;
   /**
    * Called the moment a candidate is clicked, so its resolve starts at once.
    * `animationDone` settles when the selection animation has finished (or the
@@ -47,6 +50,7 @@ const CARD_ENTRANCE_STAGGER_SECONDS = 0.05;
 
 export function DisambiguationPanel({
   candidates,
+  position,
   onSelect,
   onCancel,
   selectedId,
@@ -65,9 +69,13 @@ export function DisambiguationPanel({
     canGoNext,
     goPrevious,
     goNext,
-  } = usePagedList(candidates, { pageSize: CANDIDATES_PER_PAGE, resetKey: candidatesKey });
+  } = usePagedList(candidates, {
+    pageSize: CANDIDATES_PER_PAGE,
+    resetKey: candidatesKey,
+    initialItemIndex: position ? candidates.findIndex((c) => c.id === position.id) : 0,
+  });
 
-  const listRef = useRef<HTMLDivElement | null>(null);
+  const listRef = useSearchPanel(position);
   const animationTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
   const finishAnimation = useRef<(() => void) | null>(null);
 
@@ -201,7 +209,7 @@ export function DisambiguationPanel({
       }, ANIM_MS + 30);
       onSelect(candidate, animationDone);
     },
-    [animatingId, clearAnimationTimer, loading, onSelect],
+    [animatingId, clearAnimationTimer, loading, onSelect, listRef],
   );
 
   const isAnimating = animatingId !== null;

@@ -9,7 +9,7 @@
  */
 
 import type { ArtistInfoResponse, ArtistTopTrack } from "@musiccloud/shared";
-import { type Dispatch, useCallback, useEffect, useMemo, useReducer, useRef } from "react";
+import { type Dispatch, useCallback, useEffect, useEffectEvent, useMemo, useReducer, useRef } from "react";
 import { createPortal } from "react-dom";
 
 const ShareUiActionType = {
@@ -358,7 +358,17 @@ function useTrackResolver(params: {
     resolveAbortRef.current = null;
     current?.abort();
   }, []);
-  useEffect(() => cancel, [cancel]);
+  // Traversal switches the active history entry before Astro replaces this
+  // island. An outstanding track must never rewrite the destination entry.
+  const cancelOnExit = useEffectEvent(cancel);
+  useEffect(() => {
+    const onTraverse = () => cancelOnExit();
+    window.addEventListener("popstate", onTraverse);
+    return () => {
+      window.removeEventListener("popstate", onTraverse);
+      cancelOnExit();
+    };
+  }, []);
 
   return useCallback(
     async (track: ArtistTopTrack) => {

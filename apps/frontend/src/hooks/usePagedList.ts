@@ -6,6 +6,8 @@ const DEFAULT_PAGE_SIZE = 5;
 interface UsePagedListOptions {
   /** Items per page. Defaults to {@link DEFAULT_PAGE_SIZE}. */
   pageSize?: number;
+  /** Open the page containing this item after history traversal. */
+  initialItemIndex?: number;
   /**
    * When this value changes, the pager resets to page 0. Pass the list's
    * identity (e.g. the same key a parent `SmoothSwap` uses) so switching to a
@@ -46,7 +48,7 @@ interface PagedList<T> {
  */
 export function usePagedList<T>(items: T[], options: UsePagedListOptions = {}): PagedList<T> {
   const { pageSize = DEFAULT_PAGE_SIZE, resetKey } = options;
-  const [pageIndex, setPageIndex] = useState(0);
+  const [pageIndex, setPageIndex] = useState(Math.floor(Math.max(0, options.initialItemIndex ?? 0) / pageSize));
   const [trackedResetKey, setTrackedResetKey] = useState(resetKey);
 
   // Reset to the first page when the list identity changes. Adjusting state

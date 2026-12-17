@@ -29,12 +29,14 @@ const ROW_ENTRANCE_DELAY_CAP_SECONDS = 0.6;
  */
 export function GenreRowButton({
   index,
+  resultId,
   onClick,
   ariaLabel,
   children,
   disabled = false,
 }: {
   index: number;
+  resultId?: string;
   onClick: () => void;
   ariaLabel: string;
   children: React.ReactNode;
@@ -52,7 +54,7 @@ export function GenreRowButton({
   // Token-driven row chrome (matches the track-row recipe). Grouped-corner radii
   // are applied by the parent column's `useGroupedCorners` (AGENTS.md).
   return (
-    <div ref={rowRef}>
+    <div ref={rowRef} data-genre-result={resultId}>
       <EmbossedButton
         as="button"
         type="button"

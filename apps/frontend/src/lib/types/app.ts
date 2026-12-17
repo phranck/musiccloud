@@ -291,13 +291,24 @@ export type CcResult = CcTrackResult | CcAlbumResult | CcArtistResult;
 
 export type ActiveResult = SongResult | AlbumResult | ArtistResult | CcTrackResult;
 
+export interface SearchPosition {
+  id: string;
+  scrollY: number;
+  columnTop: number;
+}
+
 export type AppState =
   | { type: typeof AppStateType.Idle }
   | { type: typeof AppStateType.Loading; compact: boolean }
   | { type: typeof AppStateType.Result; active: ActiveResult; resolved?: UnifiedResolveSuccessResponse }
   | { type: typeof AppStateType.Clearing; active: ActiveResult; resolved?: UnifiedResolveSuccessResponse }
   | { type: typeof AppStateType.Error; error: ResolveUiError }
-  | { type: typeof AppStateType.Disambiguation; candidates: DisambiguationCandidate[] }
+  | {
+      type: typeof AppStateType.Disambiguation;
+      mode: ResolveMode;
+      query: string;
+      candidates: DisambiguationCandidate[];
+    }
   | { type: typeof AppStateType.DisambiguationLoading; candidates: DisambiguationCandidate[]; selectedId: string }
   | { type: typeof AppStateType.GenreBrowse; genres: ApiGenreTile[] }
   | { type: typeof AppStateType.GenreSearch; payload: GenreSearchPayload }
@@ -307,12 +318,14 @@ export type AppState =
 export interface ReducerState {
   screen: AppState;
   stack: AppState[];
+  position?: SearchPosition;
 }
 
 export type AppAction =
   | { type: "SUBMIT" }
   | { type: "RESOLVE_SUCCESS"; active: ActiveResult; resolved?: UnifiedResolveSuccessResponse }
-  | { type: "DISAMBIGUATION"; candidates: DisambiguationCandidate[] }
+  | { type: "RESTORE_SEARCH"; entry: ReducerState }
+  | { type: "DISAMBIGUATION"; mode: ResolveMode; query: string; candidates: DisambiguationCandidate[] }
   | { type: "SELECT_CANDIDATE"; selectedId: string }
   | { type: "GENRE_BROWSE"; genres: ApiGenreTile[] }
   | { type: "GENRE_SEARCH"; payload: GenreSearchPayload }
