@@ -29,6 +29,7 @@
  */
 
 import type { Pool } from "pg";
+import { isSpotifyMediaUrl } from "../../lib/spotify-media.js";
 import type { NormalizedArtist, TrackSource } from "../../services/types.js";
 import type {
   ArtistInfoEntity,
@@ -101,6 +102,23 @@ export interface ArtistWithLinkRow extends ArtistRow {
   confidence: number | null;
   match_method: string | null;
   short_id: string | null;
+}
+
+/**
+ * A historic artist row names the input service, not the owner of each field.
+ * Portraits can be borrowed, so inspect their host even on non-Spotify rows.
+ * The former resolver also filled absent genres from a matched Spotify link.
+ * Only Apple Music and MusicBrainz supply native genres, and a linked Spotify
+ * match makes the old list ambiguous. Omit it rather than guessing. This
+ * projection is read-only and leaves every destination link intact.
+ */
+function storedArtistMedia(row: ArtistWithLinkRow, links: readonly ArtistWithLinkRow[]) {
+  const nativeGenres = row.source_service === "apple-music" || row.source_service === "musicbrainz";
+  const canTrustGenres = nativeGenres && !links.some((link) => link.service === "spotify");
+  return {
+    imageUrl: row.image_url && !isSpotifyMediaUrl(row.image_url) ? row.image_url : null,
+    genres: canTrustGenres ? safeParseArray(row.genres ?? "[]") : [],
+  };
 }
 
 interface ArtistInfoEntityRow {
@@ -244,8 +262,7 @@ export async function loadArtistByShortId(pool: Pool, shortId: string): Promise<
   return {
     artist: {
       name: firstRow.name,
-      imageUrl: firstRow.image_url,
-      genres: safeParseArray(firstRow.genres ?? "[]"),
+      ...storedArtistMedia(firstRow, result.rows),
     },
     links: (result.rows as ArtistWithLinkRow[])
       .filter((r) => r.link_url && r.service)
@@ -440,12 +457,13 @@ export function buildCachedArtistResult(rows: ArtistWithLinkRow[]): CachedArtist
   if (rows.length === 0) return null;
 
   const firstRow = rows[0];
+  const media = storedArtistMedia(firstRow, rows);
   const artist: NormalizedArtist = {
     sourceService: (firstRow.source_service as TrackSource) ?? "cached",
     sourceId: firstRow.id,
     name: firstRow.name,
-    imageUrl: firstRow.image_url ?? undefined,
-    genres: safeParseArray(firstRow.genres ?? "[]"),
+    imageUrl: media.imageUrl ?? undefined,
+    genres: media.genres,
     webUrl: firstRow.source_url ?? "",
   };
 
