@@ -8,7 +8,7 @@
  */
 export const prerender = false;
 
-import { type ApiErrorResponse, type PublicContentPage, type SharePageResponse, SITE_ORIGIN, visitorAddress } from "@musiccloud/shared";
+import { type ApiErrorResponse, type PublicContentPage, type SharePageResponse, SITE_ORIGIN, SOCIAL_PREVIEW, visitorAddress } from "@musiccloud/shared";
 import { fetchPublicContentPage, fetchRandomExample, fetchShareData } from "@/api/client";
 import { LandingPage } from "@/components/landing/LandingPage";
 import { ContentPageMarkdown } from "@/components/layout/ContentPageMarkdown";
@@ -121,6 +121,7 @@ if (data && isCcSharePageResponse(data)) {
   pageTitle = contentPage ? `${contentPage.title} - musiccloud` : (shareView?.pageTitle ?? "musiccloud");
 }
 
+const previewAlt = isArtist || !artistDisplay ? displayTitle : `${displayTitle} by ${artistDisplay}`;
 const overlayMode = !!contentPage && contentPage.displayMode !== "fullscreen";
 
 // What a content page tells search engines and link previews. A page carries no
@@ -172,17 +173,19 @@ const exampleShortId = overlayMode ? ((await fetchRandomExample(clientIp))?.shor
       <meta property="og:type" content={isArtist ? "profile" : isAlbum ? "music.album" : "music.song"} />
       <meta property="og:title" content={og.title} />
       <meta property="og:description" content={og.description} />
-      {og.image && <meta property="og:image" content={og.image} />}
-      <meta property="og:image:width" content="1200" />
-      <meta property="og:image:height" content="630" />
-      <meta property="og:image:alt" content={isArtist ? displayTitle : `${displayTitle} by ${artistDisplay}`} />
+      <meta property="og:image" content={og.image} />
+      <meta property="og:image:type" content={SOCIAL_PREVIEW.mime} />
+      <meta property="og:image:width" content={String(SOCIAL_PREVIEW.width)} />
+      <meta property="og:image:height" content={String(SOCIAL_PREVIEW.height)} />
+      <meta property="og:image:alt" content={previewAlt} />
       <meta property="og:url" content={og.url} />
       <meta property="og:site_name" content="musiccloud" />
 
       <meta name="twitter:card" content="summary_large_image" />
       <meta name="twitter:title" content={og.title} />
       <meta name="twitter:description" content={og.description} />
-      {og.image && <meta name="twitter:image" content={og.image} />}
+      <meta name="twitter:image" content={og.image} />
+      <meta name="twitter:image:alt" content={previewAlt} />
 
       <link rel="dns-prefetch" href="//i.scdn.co" />
     </Fragment>

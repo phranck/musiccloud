@@ -20,6 +20,7 @@ const fetchSponsorsMock = vi.fn();
 const fetchSponsorAvatarMock = vi.fn();
 /** Stands in for the backend call of the share preview route. */
 const fetchSharePreviewMock = vi.fn();
+const fetchSocialPreviewMock = vi.fn();
 
 vi.mock("@/api/client", () => ({
   fetchCcAudio: fetchCcAudioMock,
@@ -29,8 +30,10 @@ vi.mock("@/api/client", () => ({
   fetchSponsors: fetchSponsorsMock,
   fetchSponsorAvatar: fetchSponsorAvatarMock,
   fetchSharePreview: fetchSharePreviewMock,
+  fetchSocialPreview: fetchSocialPreviewMock,
 }));
 
+const { GET: socialPreviewGet } = await import("../og/share/[shortId].jpg");
 const { GET: ccAudioGet } = await import("./cc/audio/[jamendoId]");
 const { GET: ccDownloadGet } = await import("./cc/download/[jamendoId]");
 const { GET: genreArtworkGet } = await import("./genre-artwork/[genreKey]");
@@ -112,6 +115,11 @@ async function callRoute(route: APIRoute, path: string, params: Record<string, s
 /** Every proxy route that relays a backend answer, with a valid call and its backend mock. */
 const RELAYING_ROUTES = [
   {
+    name: "social-preview",
+    call: () => callRoute(socialPreviewGet, "/og/share/qU0qKD8J.jpg", { shortId: "qU0qKD8J" }),
+    backend: fetchSocialPreviewMock,
+  },
+  {
     name: "cc/audio",
     call: () => callRoute(ccAudioGet, "/api/cc/audio/1", { jamendoId: "1" }),
     backend: fetchCcAudioMock,
@@ -146,7 +154,9 @@ const RELAYING_ROUTES = [
 
 /** The routes that read the whole backend body before answering, so a broken body reaches them. */
 const BUFFERING_ROUTES = RELAYING_ROUTES.filter(({ name }) =>
-  ["genre-artwork", "cc/genre-artwork", "sponsors", "sponsor-avatars", "share-preview"].includes(name),
+  ["genre-artwork", "cc/genre-artwork", "sponsors", "sponsor-avatars", "share-preview", "social-preview"].includes(
+    name,
+  ),
 );
 
 afterEach(() => {
@@ -219,5 +229,33 @@ describe("refusals the proxy routes make themselves", () => {
     expect(response.status).toBe(NOT_FOUND_STATUS);
     await expect(response.json()).resolves.toMatchObject({ error: "MC-RES-0003", errorId: expect.any(String) });
     expect(fetchSponsorAvatarMock).not.toHaveBeenCalled();
+  });
+});
+
+describe("social image proxy", () => {
+  it("only sends the public share code and visitor address, and relays the JPEG and cache policy", async () => {
+    fetchSocialPreviewMock.mockResolvedValue(
+      new Response("fixture", {
+        headers: {
+          "Content-Type": "image/jpeg",
+          "Cache-Control": "public, max-age=800",
+          "Set-Cookie": "private=value",
+        },
+      }),
+    );
+    const response = await callRoute(socialPreviewGet, "/og/share/a-B_0.jpg?url=https://other.example", {
+      shortId: "a-B_0",
+    });
+    expect(fetchSocialPreviewMock).toHaveBeenCalledWith("a-B_0", VISITOR_ADDRESS);
+    expect(response.headers.get("content-type")).toBe("image/jpeg");
+    expect(response.headers.get("cache-control")).toBe("public, max-age=800");
+    expect(response.headers.has("set-cookie")).toBe(false);
+    expect(await response.text()).toBe("fixture");
+  });
+
+  it.each(["..", "a/b", "a?b", "x".repeat(65)])("rejects malformed codes before forwarding", async (shortId) => {
+    const response = await callRoute(socialPreviewGet, "/og/share/invalid.jpg", { shortId });
+    expect(response.status).toBe(400);
+    expect(fetchSocialPreviewMock).not.toHaveBeenCalled();
   });
 });

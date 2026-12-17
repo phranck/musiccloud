@@ -10,12 +10,10 @@ import { LazyGenreArtwork } from "@/components/ui/LazyGenreArtwork";
  * every failing genre-artwork tile swaps to — when the asset behind it is
  * missing, each of the ~250 grid tiles produces a SECOND 404 on top of the
  * failed artwork request (observed as thousands of console errors during the
- * MC-029 Phase-2 gate). The filesystem check pins the asset's existence;
- * `/og/default.jpg` is also the OG-image fallback the backend serves for
- * artless tracks (`lib/server/og.ts`), so the asset must live in `public/`.
+ * MC-029 Phase-2 gate). The filesystem check pins the public asset.
  */
 
-/** The component's default `fallbackUrl` prop (and the backend's OG fallback path). */
+/** The component's default fallbackUrl prop. */
 const DEFAULT_FALLBACK_PATH = DEFAULT_COVER_FALLBACK_URL;
 
 /** Repo path of the frontend's static assets directory. */

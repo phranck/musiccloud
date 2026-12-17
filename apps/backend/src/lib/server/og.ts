@@ -1,4 +1,4 @@
-import { PLATFORM_CONFIG, type ServiceId } from "@musiccloud/shared";
+import { PLATFORM_CONFIG, type ServiceId, socialPreviewPath } from "@musiccloud/shared";
 import { getPublicOrigin } from "../public-origin.js";
 import { parseReleaseYear } from "../release-date.js";
 import { shortUrlFor } from "./short-url.js";
@@ -7,7 +7,6 @@ interface OGMetaInput {
   title: string;
   artist: string;
   album?: string;
-  albumArtUrl: string;
   shortId: string;
   availablePlatforms: ServiceId[];
   origin?: string;
@@ -27,7 +26,6 @@ interface AlbumOGMetaInput {
   artist: string;
   totalTracks?: number;
   releaseDate?: string;
-  albumArtUrl: string;
   shortId: string;
   availablePlatforms: ServiceId[];
   origin?: string;
@@ -42,16 +40,7 @@ function truncate(text: string, maxLength: number): string {
 }
 
 export function generateAlbumOGMeta(input: AlbumOGMetaInput): OGMeta {
-  const {
-    title,
-    artist,
-    totalTracks,
-    releaseDate,
-    albumArtUrl,
-    shortId,
-    availablePlatforms,
-    origin = getPublicOrigin(),
-  } = input;
+  const { title, artist, totalTracks, releaseDate, shortId, availablePlatforms, origin = getPublicOrigin() } = input;
 
   const year = parseReleaseYear(releaseDate);
   const fullTitle = `${title} – ${artist}`;
@@ -81,17 +70,14 @@ export function generateAlbumOGMeta(input: AlbumOGMetaInput): OGMeta {
     pageTitle: `${ogTitle} | musiccloud`,
     ogTitle,
     ogDescription,
-    // Absolute URL: og:image must be absolute for link-preview crawlers, and the
-    // share-page response schema validates it as `format: uri` (a relative path
-    // fails serialization).
-    ogImageUrl: albumArtUrl || `${origin}/og/default.jpg`,
+    ogImageUrl: origin + socialPreviewPath(shortId),
     ogUrl: shortUrlFor(origin, shortId),
     twitterCard: "summary_large_image",
   };
 }
 
 export function generateOGMeta(input: OGMetaInput): OGMeta {
-  const { title, artist, album, albumArtUrl, shortId, availablePlatforms, origin = getPublicOrigin() } = input;
+  const { title, artist, album, shortId, availablePlatforms, origin = getPublicOrigin() } = input;
 
   // og:title - "{title} - {artist}" truncated to 60 chars
   const fullTitle = `${title} - ${artist}`;
@@ -121,16 +107,11 @@ export function generateOGMeta(input: OGMetaInput): OGMeta {
 
   ogDescription = truncate(ogDescription, MAX_DESCRIPTION_LENGTH);
 
-  // Absolute URL: og:image must be absolute for link-preview crawlers, and the
-  // share-page response schema validates it as `format: uri` (a relative path
-  // fails serialization).
-  const ogImageUrl = albumArtUrl || `${origin}/og/default.jpg`;
-
   return {
     pageTitle: `${ogTitle} | musiccloud`,
     ogTitle,
     ogDescription,
-    ogImageUrl,
+    ogImageUrl: origin + socialPreviewPath(shortId),
     ogUrl: shortUrlFor(origin, shortId),
     twitterCard: "summary_large_image",
   };

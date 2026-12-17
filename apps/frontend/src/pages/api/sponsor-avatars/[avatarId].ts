@@ -1,15 +1,12 @@
 import { SPONSOR_AVATAR_ID_PATTERN, visitorAddress } from "@musiccloud/shared";
 import type { APIRoute } from "astro";
 import { fetchSponsorAvatar } from "@/api/client";
-import { backendUnavailableResponse, notFoundResponse, relayErrorResponse, relayHeaders } from "@/api/proxy-response";
+import { notFoundResponse, relayImage } from "@/api/proxy-response";
 
 export const prerender = false;
 
 /** A picture's id as the backend accepts it, checked before a request leaves the site. */
 const AVATAR_ID = new RegExp(SPONSOR_AVATAR_ID_PATTERN);
-
-/** The response headers the backend sets on a picture and the site passes on unchanged. */
-const FORWARDED_HEADERS = ["Content-Type", "Cache-Control", "X-Content-Type-Options", "Content-Security-Policy"];
 
 /** This route's name in the log line of a picture whose body breaks off. */
 const OPERATION = "sponsor_avatar_proxy";
@@ -29,14 +26,5 @@ export const GET: APIRoute = async ({ request, params, clientAddress }) => {
   const avatarId = params.avatarId ?? "";
   if (!AVATAR_ID.test(avatarId)) return notFoundResponse();
 
-  try {
-    const upstream = await fetchSponsorAvatar(avatarId, visitorAddress({ request, clientAddress }));
-    if (!upstream.ok) return relayErrorResponse(upstream);
-    return new Response(await upstream.arrayBuffer(), {
-      status: 200,
-      headers: relayHeaders(upstream, FORWARDED_HEADERS),
-    });
-  } catch (error) {
-    return backendUnavailableResponse(error, OPERATION);
-  }
+  return relayImage(fetchSponsorAvatar(avatarId, visitorAddress({ request, clientAddress })), OPERATION);
 };

@@ -179,6 +179,23 @@ export function relayErrorResponse(upstream: Response): Response {
   });
 }
 
+/** The response headers the backend sets on a picture and the site passes on unchanged. */
+const IMAGE_HEADERS = ["Content-Type", "Cache-Control", "X-Content-Type-Options", "Content-Security-Policy"];
+
+/** Preserve the upstream image policy and any error envelope, including an interrupted body. */
+export async function relayImage(pending: Promise<Response>, operation: string): Promise<Response> {
+  try {
+    const upstream = await pending;
+    if (!upstream.ok) return relayErrorResponse(upstream);
+    return new Response(await upstream.arrayBuffer(), {
+      status: upstream.status,
+      headers: relayHeaders(upstream, IMAGE_HEADERS),
+    });
+  } catch (error) {
+    return backendUnavailableResponse(error, operation);
+  }
+}
+
 /**
  * Reads the visitor's resolve payload from the request body.
  *

@@ -68,6 +68,7 @@ describe("loadCcByShortId", () => {
     resolveAlbumVinylLayout.mockResolvedValue(VINYL_LAYOUT);
 
     const res = await loadCcByShortId("V0onz", "https://musiccloud.io");
+    expect(res?.og.image).toBe("https://musiccloud.io/og/share/V0onz.jpg");
 
     expect(loadCcTrackByShortId).toHaveBeenCalledWith("V0onz");
     expect(toApiCcTrack).toHaveBeenCalledWith({
@@ -140,6 +141,7 @@ describe("loadCcByShortId", () => {
     resolveAlbumVinylLayout.mockResolvedValue(VINYL_LAYOUT);
 
     const res = await loadCcByShortId("8oTIg", "https://musiccloud.io");
+    expect(res?.og.image).toBe("https://musiccloud.io/og/share/8oTIg.jpg");
 
     expect(loadCcAlbumByShortId).toHaveBeenCalledWith("8oTIg");
     expect(buildCcAlbumPayload).toHaveBeenCalledWith({ jamendoId: "a1", name: "Suite", artistName: "Olepash" }, [
@@ -172,6 +174,7 @@ describe("loadCcByShortId", () => {
     });
 
     const res = await loadCcByShortId("N3VoA", "https://musiccloud.io");
+    expect(res?.og.image).toBe("https://musiccloud.io/og/share/N3VoA.jpg");
 
     expect(loadCcArtistByShortId).toHaveBeenCalledWith("N3VoA");
     expect(buildCcArtistPayload).toHaveBeenCalledWith({ jamendoId: "ar1", name: "pinegroove" }, [{ jamendoId: "t1" }]);

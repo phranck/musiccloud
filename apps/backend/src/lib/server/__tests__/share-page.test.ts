@@ -66,6 +66,7 @@ describe("loadAlbumByShortId opened through an alias", () => {
 
     expect(page?.shortId).toBe("abc12");
     expect(page?.og.ogUrl).toBe("https://musiccloud.io/abc12");
+    expect(page?.og.ogImageUrl).toBe("https://musiccloud.io/og/share/abc12.jpg");
   });
 });
 
@@ -100,7 +101,7 @@ describe("read-only stored recording artwork", () => {
     const page = await load("existing-share", "https://musiccloud.io");
 
     expect(page?.track.artworkUrl).toBeNull();
-    expect(page?.og.ogImageUrl).toBe("https://musiccloud.io/og/default.jpg");
+    expect(page?.og.ogImageUrl).toBe("https://musiccloud.io/og/share/existing-share.jpg");
     expect(replaceRecordingArtwork).not.toHaveBeenCalled();
     expect(network).not.toHaveBeenCalled();
   });
@@ -109,7 +110,7 @@ describe("read-only stored recording artwork", () => {
     loadAlbumByShortId.mockResolvedValue({ ...albumRow(null), album: { ...albumRow(null).album, artworkUrl: video } });
     const page = await loadAlbumSharePage("abc12", "https://musiccloud.io");
     expect(page?.album.artworkUrl).toBeNull();
-    expect(page?.og.ogImageUrl).toBe("https://musiccloud.io/og/default.jpg");
+    expect(page?.og.ogImageUrl).toBe("https://musiccloud.io/og/share/abc12.jpg");
     expect(replaceRecordingArtwork).not.toHaveBeenCalled();
     expect(network).not.toHaveBeenCalled();
   });
@@ -123,6 +124,7 @@ describe("read-only stored recording artwork", () => {
     });
     const page = await loadArtistSharePage("artist-share", "https://musiccloud.io");
     expect(page?.artist.imageUrl).toBe(portrait);
+    expect(page?.og.ogImageUrl).toBe("https://musiccloud.io/og/share/artist-share.jpg");
   });
 });
 

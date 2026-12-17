@@ -3,6 +3,7 @@ import { defineConfig } from "tsup";
 export default defineConfig({
   entry: [
     "src/server.ts",
+    "src/social-preview-worker.ts",
     "src/scripts/crawler-heartbeat.ts",
     "src/scripts/api-access-retention.ts",
     "src/scripts/app-telemetry-retention.ts",
@@ -16,6 +17,7 @@ export default defineConfig({
   target: "node22",
   platform: "node",
   bundle: true,
+  loader: { ".png": "binary" },
   noExternal: [/.+/],
   // Three sets of assets live on disk at runtime rather than in the bundle.
   // Jimp's TTF fonts cannot be inlined at all, and the two icon sets are 6 MB
