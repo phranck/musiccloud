@@ -90,49 +90,28 @@ describe("getArtistImages — source priority", () => {
     expect(params[3]).toBe("deezer");
   });
 
-  it("falls back to Spotify when Deezer has no artist", async () => {
-    fetchWithTimeoutMock.mockImplementation(async (url: string) => {
-      if (url.includes("api.deezer.com")) return jsonResponse({ data: [] });
-      if (url.includes("api.spotify.com")) return jsonResponse(SPOTIFY_HIT);
-      throw new Error(`unexpected: ${url}`);
-    });
-
-    const result = await getArtistImages(["Slowdive"]);
-    expect(result.get("Slowdive")).toBe("https://i.scdn.co/image/spotify-img.jpg");
-
-    const insertCall = queryMock.mock.calls.find((c) => String(c[0]).includes("INSERT INTO artist_images"));
-    expect(insertCall).toBeDefined();
-    expect((insertCall![1] as unknown[])[3]).toBe("spotify");
-  });
-
-  it("does not store another artist's Spotify image after a Deezer miss", async () => {
+  it("never queries Spotify when Deezer has no match", async () => {
     fetchWithTimeoutMock
       .mockResolvedValueOnce(jsonResponse({ data: [] }))
       .mockResolvedValueOnce(jsonResponse(SPOTIFY_HIT));
-
-    expect((await getArtistImages(["Other artist"])).size).toBe(0);
-    expect(fetchWithTimeoutMock).toHaveBeenCalledTimes(2);
-    expect(queryMock.mock.calls.some(([sql]) => String(sql).includes("INSERT INTO artist_images"))).toBe(false);
+    expect((await getArtistImages(["Slowdive"])).size).toBe(0);
+    expect(fetchWithTimeoutMock).toHaveBeenCalledTimes(1);
+    expect(queryMock).toHaveBeenCalledTimes(1);
   });
 
-  it("returns empty map when both sources miss", async () => {
-    fetchWithTimeoutMock.mockImplementation(async (url: string) => {
-      if (url.includes("api.deezer.com")) return jsonResponse({ data: [] });
-      if (url.includes("api.spotify.com")) return jsonResponse({ artists: { items: [] } });
-      throw new Error(`unexpected: ${url}`);
+  it("ignores legacy Spotify images and replaces them with Deezer images", async () => {
+    queryMock.mockResolvedValueOnce({
+      rows: [{ name_key: "slowdive", image_url: "https://i.scdn.co/image/legacy.jpg", source: "spotify" }],
     });
-
-    const result = await getArtistImages(["Nobody"]);
-    expect(result.size).toBe(0);
-
-    const insertCall = queryMock.mock.calls.find((c) => String(c[0]).includes("INSERT INTO artist_images"));
-    expect(insertCall).toBeUndefined();
+    fetchWithTimeoutMock.mockResolvedValueOnce(jsonResponse(DEEZER_HIT));
+    expect((await getArtistImages(["Slowdive"])).get("Slowdive")).toBe(DEEZER_HIT.data[0].picture_xl);
+    expect(queryMock.mock.calls[1][0]).toContain("ON CONFLICT (name_key) DO UPDATE");
   });
 
   it("skips lookup when DB cache already has the entry", async () => {
     queryMock.mockReset();
     queryMock.mockResolvedValueOnce({
-      rows: [{ name_key: "slowdive", image_url: "https://cached/img.jpg" }],
+      rows: [{ name_key: "slowdive", image_url: "https://cached/img.jpg", source: "deezer" }],
     });
 
     const result = await getArtistImages(["Slowdive"]);
@@ -140,7 +119,7 @@ describe("getArtistImages — source priority", () => {
     expect(fetchWithTimeoutMock).not.toHaveBeenCalled();
   });
 
-  it("treats Deezer silhouette as missing and tries Spotify", async () => {
+  it("treats Deezer silhouette as missing", async () => {
     const SILHOUETTE = {
       data: [
         {
@@ -157,7 +136,8 @@ describe("getArtistImages — source priority", () => {
     });
 
     const result = await getArtistImages(["Slowdive"]);
-    expect(result.get("Slowdive")).toBe("https://i.scdn.co/image/spotify-img.jpg");
+    expect(result.size).toBe(0);
+    expect(fetchWithTimeoutMock).toHaveBeenCalledTimes(1);
   });
 });
 

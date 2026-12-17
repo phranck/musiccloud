@@ -19,6 +19,7 @@
 import { VALID_SERVICE_IDS } from "@musiccloud/shared";
 import type { PoolClient } from "pg";
 import { generateTrackId } from "../../lib/short-id.js";
+import { SPOTIFY_MEDIA_URL_PATTERN } from "../../lib/spotify-media.js";
 import type { ArtistCredit, ExternalIdRecord } from "../repository.js";
 
 // ============================================================================
@@ -284,7 +285,9 @@ const KNOWN_SERVICE_SQL_LIST = VALID_SERVICE_IDS.map((service) => {
 }).join(", ");
 
 /**
- * The predicate that admits only preview rows of a service this build knows.
+ * Admit known services, excluding Spotify audio by host before ranking.
+ * A Spotify source link can own a historical Deezer or Apple preview. Keep
+ * those clips playable without changing the stored rows or destination links.
  *
  * A row of a removed service stays in the database, and its URL points at a
  * host nobody serves any more. Without this predicate an unsigned one never
@@ -294,7 +297,7 @@ const KNOWN_SERVICE_SQL_LIST = VALID_SERVICE_IDS.map((service) => {
  * @returns The predicate, without a leading `AND`.
  */
 function knownPreviewService(alias: "tp" | "ap"): string {
-  return `${alias}.service IN (${KNOWN_SERVICE_SQL_LIST})`;
+  return `${alias}.service IN (${KNOWN_SERVICE_SQL_LIST}) AND ${alias}.url !~* '${SPOTIFY_MEDIA_URL_PATTERN}'`;
 }
 
 /**

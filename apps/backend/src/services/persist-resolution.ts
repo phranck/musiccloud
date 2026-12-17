@@ -82,11 +82,15 @@ export async function persistResolution(result: ResolutionResult): Promise<Persi
     }
   }
 
-  // Source-track preview from the originating adapter.
+  // Completion may put another provider's preferred preview on the source
+  // track. Its link already owns that observation. In particular, Spotify
+  // URLs must never cause a borrowed clip to be attributed to Spotify.
   if (
     result.sourceTrack.previewUrl &&
     result.sourceTrack.sourceService &&
-    result.sourceTrack.sourceService !== "cached"
+    result.sourceTrack.sourceService !== "cached" &&
+    result.sourceTrack.sourceService !== "spotify" &&
+    !result.links.some((link) => link.previewUrl === result.sourceTrack.previewUrl)
   ) {
     try {
       await repo.upsertTrackPreview(

@@ -29,7 +29,7 @@ export function EventsCard({ title, data, isRefreshing, userRegion }: EventsCard
   return (
     <ArtistCardShell
       title={title}
-      footer={<SectionCardFooterText>{artistCopy.eventsProvidedBy}</SectionCardFooterText>}
+      footer={<SectionCardFooterText>{artistCopy.eventsProvidedBy(data.events)}</SectionCardFooterText>}
       isRefreshing={isRefreshing}
     >
       <div className="px-3 pt-0 pb-2">

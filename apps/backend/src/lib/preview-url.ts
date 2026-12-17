@@ -1,7 +1,7 @@
 /**
  * @file Every rule about a preview URL's lifetime and choice.
  *
- * Most adapters serve permanent CDN URLs (Spotify, Tidal, and others), and
+ * Some adapters serve permanent CDN URLs (Tidal and others), and
  * for those `getPreviewExpiry` returns `null`, meaning the URL never
  * expires from our perspective. Deezer signs preview URLs with an
  * `hdnea=exp=<unix>` query parameter; we parse that and persist the
@@ -19,6 +19,7 @@
 
 import { Service } from "@musiccloud/shared";
 import type { PreviewObservation } from "../db/repository.js";
+import { isSpotifyMediaUrl } from "./spotify-media.js";
 
 /**
  * Returns the unix-millis timestamp at which the preview URL expires.
@@ -97,7 +98,7 @@ export interface PreviewCandidate {
  * Selects the preview candidate to play, in the order `previewPreferenceOrder`
  * applies in SQL.
  *
- * Expired signed URLs are not playable, so they are never picked. Deezer wins
+ * Spotify-hosted clips and expired signed URLs are excluded. Deezer wins
  * among usable candidates; otherwise the first usable candidate wins, so
  * callers place newly observed previews before stored ones.
  *
@@ -108,7 +109,10 @@ export interface PreviewCandidate {
 export function preferredPreviewCandidate<Candidate extends PreviewCandidate>(
   candidates: readonly Candidate[],
 ): Candidate | undefined {
-  const usable = candidates.filter((candidate) => candidate.previewUrl && !isExpiredPreviewUrl(candidate.previewUrl));
+  const usable = candidates.filter(
+    (candidate) =>
+      candidate.previewUrl && !isSpotifyMediaUrl(candidate.previewUrl) && !isExpiredPreviewUrl(candidate.previewUrl),
+  );
   return usable.find((candidate) => candidate.service === Service.Deezer) ?? usable[0];
 }
 
@@ -127,7 +131,7 @@ export function preferredPreviewCandidate<Candidate extends PreviewCandidate>(
  */
 export function pickPreferredPreview(candidates: readonly PreviewCandidate[], stored?: string): string | undefined {
   const observed = preferredPreviewCandidate(candidates)?.previewUrl;
-  return observed ?? (stored && !isExpiredPreviewUrl(stored) ? stored : undefined);
+  return observed ?? (stored && !isSpotifyMediaUrl(stored) && !isExpiredPreviewUrl(stored) ? stored : undefined);
 }
 
 /** Separates the parts of Deezer's `hdnea` token, such as `exp=…~hmac=…`. */

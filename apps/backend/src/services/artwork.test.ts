@@ -38,6 +38,7 @@ describe("recording artwork policy", () => {
   it.each([
     "youtube",
     "youtube-music",
+    "spotify",
     "apple-music",
   ])("rejects a known %s source cover even on another CDN", (service) => {
     expect(pickRecordingArtworkUrl("https://example.com/frame.jpg", [], service)).toBeUndefined();
@@ -68,16 +69,29 @@ describe("recording artwork policy", () => {
 });
 
 describe("pickArtworkUrl", () => {
+  it.each([
+    "//i.scdn.co./cover",
+    "https://image.spotifycdn.com/cover",
+    SPOTIFY_COVER,
+  ])("rejects Spotify artwork even through another provider: %s", (url) => {
+    expect(pickArtworkUrl(url, [])).toBeUndefined();
+    expect(pickArtworkUrl(undefined, [{ service: "other", artworkUrl: url }])).toBeUndefined();
+    expect(
+      pickArtworkUrl(undefined, [{ service: "spotify", artworkUrl: "https://other.example/cover" }]),
+    ).toBeUndefined();
+    expect(pickArtworkUrl("https://notscdn.co/cover", [])).toBe("https://notscdn.co/cover");
+  });
+
   it("keeps the entity's own cover when it is not Apple's", () => {
     expect(pickArtworkUrl(DEEZER_COVER, [{ service: "spotify", artworkUrl: SPOTIFY_COVER }])).toBe(DEEZER_COVER);
   });
 
-  it("replaces Apple's cover with Spotify's before any other service's", () => {
+  it("skips Spotify when replacing an Apple cover", () => {
     const borrowed = [
       { service: "deezer", artworkUrl: DEEZER_COVER },
       { service: "spotify", artworkUrl: SPOTIFY_COVER },
     ];
-    expect(pickArtworkUrl(APPLE_COVER, borrowed)).toBe(SPOTIFY_COVER);
+    expect(pickArtworkUrl(APPLE_COVER, borrowed)).toBe(DEEZER_COVER);
   });
 
   it("borrows the first other cover when Spotify has none", () => {

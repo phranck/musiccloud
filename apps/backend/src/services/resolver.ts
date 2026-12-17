@@ -129,6 +129,7 @@ import {
   MAX_CANDIDATES,
 } from "./constants.js";
 import { findInactiveServiceFor, getActiveAdapters, identifyService, isPluginAvailable } from "./index.js";
+import { getDiscoveryAdapters } from "./plugins/discovery.js";
 import { parseLastfmUrl } from "./plugins/lastfm/url-search.js";
 import { sourceLink } from "./resolved-links.js";
 import { serviceLinkLookup } from "./service-link-lookup.js";
@@ -369,8 +370,8 @@ async function resolveFromSearchMatch(
  * @throws `ResolveError` when no service reports a match.
  */
 export async function resolveTextSearch(query: string, structured?: SearchQuery): Promise<ResolutionResult> {
-  // Service search: try all active adapters
-  const searchAdapters = await getActiveAdapters();
+  // Discover the recording before asking link-only destinations.
+  const searchAdapters = await getDiscoveryAdapters();
   let failedSearches = 0;
   for (const adapter of searchAdapters) {
     try {
@@ -396,7 +397,7 @@ export async function resolveTextSearch(query: string, structured?: SearchQuery)
  * when confidence is below `AUTO_SELECT_THRESHOLD`. The client then
  * calls `resolveSelectedCandidate` with the picked candidate's ID.
  *
- * Adapters that implement `searchTrackWithCandidates` (e.g. Spotify)
+ * Adapters that implement `searchTrackWithCandidates` (e.g. Deezer)
  * get the richer path; others fall back to single-result
  * `searchTrack`, which can only trigger the auto-resolve branch.
  *
@@ -416,12 +417,12 @@ export async function resolveTextSearchWithDisambiguation(
   log.debug("Resolver", "resolveTextSearchWithDisambiguation called with:", query);
 
   // Service search: try adapters that support searchTrackWithCandidates, then fall back
-  const searchAdapters = await getActiveAdapters();
+  const searchAdapters = await getDiscoveryAdapters();
   let failedSearches = 0;
 
   for (const adapter of searchAdapters) {
     try {
-      // Use searchTrackWithCandidates if available (e.g. Spotify)
+      // Use searchTrackWithCandidates if available (e.g. Deezer)
       if (adapter.searchTrackWithCandidates) {
         const searchResult = await adapter.searchTrackWithCandidates(structured ?? { title: query, artist: query });
 
@@ -485,12 +486,16 @@ export async function resolveTextSearchWithDisambiguation(
  * @throws `ResolveError("SERVICE_DOWN")` if the referenced service adapter is unavailable
  */
 export async function resolveSelectedCandidate(candidateId: string): Promise<ResolutionResult> {
-  // candidateId format: "spotify:trackId"
+  // An explicit provider id from an older client identifies a single track.
+  // Never send its original search text back to the provider.
   const [service, trackId] = candidateId.split(":", 2);
   if (!service || !trackId) {
     throw new ResolveError("INVALID_URL", "Invalid candidate ID format");
   }
 
+  if (service === "spotify" && !/^spotify:[A-Za-z0-9]+$/.test(candidateId)) {
+    throw new ResolveError("INVALID_URL", "Invalid Spotify track ID");
+  }
   const active = await getActiveAdapters();
   const adapter = active.find((a) => a.id === service);
   if (!adapter) {

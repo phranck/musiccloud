@@ -18,8 +18,7 @@
  *    for the same artist).
  * 5. Resolve on every other adapter that implements
  *    `artistCapabilities.supportsArtistSearch`, in parallel.
- * 6. Keep an `imageUrl` that is not Apple's and enrich missing `genres`
- *    from the cross-service results (Spotify preferred).
+ * 6. Keep a permitted portrait, borrowing from a matched service if needed.
  * 7. Prepend the source link with confidence 1.0 and return.
  *
  * ## Confidence scoring
@@ -44,18 +43,8 @@
  * YouTube-Music search (which would be redundant) and guarantees both
  * links stay in lockstep.
  *
- * ## Spotify-first enrichment
- *
- * Two artist fields draw on the cross-service results:
- *
- * - `imageUrl`: the artist keeps the picture `pickArtworkUrl`
- *   (`artwork.ts`) picks, its own unless it is Apple's, else Spotify's,
- *   else any other link's. Apple's artwork may only be shown with MusicKit
- *   playback, so the Apple Music adapter returns no picture.
- * - `genres`: only Spotify exposes genre data reliably. If the source
- *   did not include genres but Spotify was matched, a targeted
- *   `getArtist(spotifyId)` call fetches them. Enrichment failure is
- *   swallowed (genres are optional).
+ * Spotify artist matches supply only a destination. The source keeps its own
+ * genres and may borrow a permitted portrait from another matched service.
  *
  * ## Text search adapter order
  *
@@ -75,6 +64,7 @@ import { confidenceForMethod } from "./confidence.js";
 import { IDENTIFIER_MATCH_CONFIDENCE, LINK_QUALITY_THRESHOLD, MATCH_MIN_CONFIDENCE } from "./constants.js";
 import { collectArtistExternalIds } from "./external-ids.js";
 import { filterDisabledLinks, findInactiveServiceFor, getActiveAdapters } from "./index.js";
+import { canSupplyMetadata, getDiscoveryAdapters } from "./plugins/discovery.js";
 import {
   collectSettledLinks,
   findAdapterForUrl,
@@ -146,7 +136,7 @@ async function tryArtistCache(lookup: { url?: string; name?: string }): Promise<
     const links: ResolvedArtistLink[] = fromCachedLinks(cached.links);
     log.debug("ArtistResolver", `Cache hit: ${links.length} links, age=${Math.round(age / 60000)}min`);
 
-    return { sourceArtist: cached.artist, links, artistId: cached.artistId, externalIds: [] };
+    return { sourceArtist: withKeptImage(cached.artist, links), links, artistId: cached.artistId, externalIds: [] };
   } catch (error) {
     log.error("ArtistResolver", `Cache read failed: ${error instanceof Error ? error.message : error}`);
     return null;
@@ -233,13 +223,10 @@ async function resolveArtistOnService(
 
     if (confidence < MATCH_MIN_CONFIDENCE) return null;
 
+    const link = sourceLink(adapter, result.artist, { confidence, matchMethod: "search" });
+    if (!canSupplyMetadata(adapter)) return link;
     return {
-      service: adapter.id,
-      displayName: adapter.displayName,
-      url: result.artist.webUrl,
-      confidence,
-      matchMethod: "search",
-      externalId: result.artist.sourceId,
+      ...link,
       imageUrl: result.artist.imageUrl,
       mbid: result.artist.mbid,
       isni: result.artist.isni,
@@ -376,37 +363,10 @@ export async function resolveArtistUrl(inputUrl: string): Promise<ArtistResoluti
   // 5. Resolve on all other services in parallel
   const links = await resolveArtistAcrossServices(sourceArtist, sourceAdapter);
 
-  // 6. Keep a picture that is not Apple's, borrowing one where the source has none.
+  // 6. Keep a permitted portrait, borrowing one where the source has none.
   sourceArtist = withKeptImage(sourceArtist, links);
 
-  // 7. If source artist has no genres, try to get them from Spotify result
-  if (!sourceArtist.genres || sourceArtist.genres.length === 0) {
-    const spotifyLink = links.find((l) => l.service === "spotify");
-    if (spotifyLink?.externalId && sourceAdapter.id !== "spotify") {
-      try {
-        const active = await getActiveAdapters();
-        const spotifyAdapter = active.find((a) => a.id === "spotify");
-        if (spotifyAdapter?.getArtist) {
-          const spotifyArtist = await spotifyAdapter.getArtist(spotifyLink.externalId);
-          if (spotifyArtist.genres && spotifyArtist.genres.length > 0) {
-            sourceArtist = { ...sourceArtist, genres: spotifyArtist.genres };
-          }
-        }
-      } catch (error) {
-        log.deviation(
-          {
-            component: "ArtistResolver",
-            errorCode: "MC-API-0004",
-            operation: "artist_genre_enrichment",
-            outcome: "genres_omitted",
-          },
-          error,
-        );
-      }
-    }
-  }
-
-  // 8. Add source service link
+  // 7. Add source service link
   links.unshift(
     sourceLink(sourceAdapter, sourceArtist, { confidence: IDENTIFIER_MATCH_CONFIDENCE, matchMethod: "source" }),
   );
@@ -429,7 +389,7 @@ export async function resolveArtistUrl(inputUrl: string): Promise<ArtistResoluti
  * @throws `ResolveError("TRACK_NOT_FOUND")` if no adapter finds the artist
  */
 export async function resolveArtistTextSearch(query: string): Promise<ArtistResolutionResult> {
-  const active = await getActiveAdapters();
+  const active = await getDiscoveryAdapters();
   const searchAdapters = active.filter(
     (a) => Boolean(a.artistCapabilities?.supportsArtistSearch) && Boolean(a.searchArtist),
   );

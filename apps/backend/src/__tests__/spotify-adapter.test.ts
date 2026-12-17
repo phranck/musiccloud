@@ -94,6 +94,38 @@ describe("spotifyAdapter.searchTrack", () => {
   });
 });
 
+describe("Spotify link metadata", () => {
+  it("retains matching evidence and omits media, label, track list and genres", async () => {
+    const images = [{ url: "https://example.test/cover.jpg" }];
+    const raw = {
+      ...TRACK_OK,
+      album: { ...TRACK_OK.album, images },
+      images,
+      preview_url: "https://example.test/clip.mp3",
+      label: "Label",
+      genres: ["genre"],
+      tracks: { items: [] },
+      external_ids: { isrc: "code", upc: "barcode" },
+    };
+    fetchWithTimeoutMock.mockImplementation(async () => jsonResponse(raw));
+    const track = await spotifyAdapter.getTrack(TRACK_ID);
+    expect(track.isrc).toBe("code");
+    expect(track.artworkUrl).toBeUndefined();
+    expect(track.previewUrl).toBeUndefined();
+    const album = await spotifyAdapter.getAlbum(TRACK_ID);
+    expect(album.upc).toBe("barcode");
+    expect(album.artworkUrl).toBeUndefined();
+    expect(album.label).toBeUndefined();
+    expect(album.tracks).toBeUndefined();
+    const artist = await spotifyAdapter.getArtist(TRACK_ID);
+    expect(artist.name).toBe(raw.name);
+    expect(artist.imageUrl).toBeUndefined();
+    expect(artist.genres).toBeUndefined();
+    expect(spotifyAdapter.capabilities).toMatchObject({ supportsArtwork: false, supportsPreview: false });
+    expect(spotifyAdapter).not.toHaveProperty("searchTrackWithCandidates");
+  });
+});
+
 describe("spotifyAdapter.getTrack", () => {
   it("returns the parsed track on 200", async () => {
     fetchWithTimeoutMock.mockResolvedValueOnce(jsonResponse(TRACK_OK));

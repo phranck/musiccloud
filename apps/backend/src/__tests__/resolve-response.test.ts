@@ -31,6 +31,28 @@ beforeEach(() => {
 });
 
 describe("persistAlbumAndRespond", () => {
+  it("keeps a SQL-selected Deezer preview when the cached album originated on Spotify", async () => {
+    const response = await persistAlbumAndRespond(
+      {
+        albumId: "existing",
+        shortId: "short",
+        sourceAlbum: {
+          sourceService: "spotify",
+          sourceId: "album",
+          title: "Hunting High and Low",
+          artists: ["a-ha"],
+          webUrl: "https://open.spotify.com/album/album",
+          topTrackPreviewUrl: DEEZER_PREVIEW_URL,
+        },
+        links: [],
+        externalIds: [],
+      },
+      "https://musiccloud.test",
+    );
+    expect(response.type === "album" && response.album.previewUrl).toBe(DEEZER_PREVIEW_URL);
+    expect(repository.upsertAlbumPreview).not.toHaveBeenCalled();
+  });
+
   it("carries the Deezer link's preview over the source service's preview", async () => {
     const response = await persistAlbumAndRespond(
       {

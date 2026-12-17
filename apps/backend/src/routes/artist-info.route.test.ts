@@ -49,6 +49,7 @@ function freshCache(artistName: string) {
     artistName,
     topTracks: [],
     profile: null,
+    profileProviders: ["wikipedia"],
     events: [],
     tracksUpdatedAt: now,
     profileUpdatedAt: now,
@@ -229,6 +230,7 @@ describe("GET /api/v1/artist-info entity identity", () => {
       .mockResolvedValueOnce({
         ...freshCache("Canonical Artist"),
         topTracks: [primaryTrack],
+        profileProviders: ["deezer"],
         profile: {
           imageUrl: null,
           genres: [],
@@ -262,6 +264,29 @@ describe("GET /api/v1/artist-info entity identity", () => {
     expect(mocks.findShortIdsByTrackUrls).toHaveBeenCalledTimes(1);
     expect(mocks.findShortIdsByTrackUrls).toHaveBeenCalledWith([primaryTrack.deezerUrl, similarTrack.deezerUrl]);
     expect(mocks.findShortIdByTrackUrl).not.toHaveBeenCalled();
+  });
+
+  it.each([
+    { profileProviders: ["spotify", "wikipedia"], imageUrl: "https://legacy.test/artist" },
+    { profileProviders: ["deezer", "wikipedia"], imageUrl: "https://i.scdn.co/image/artist" },
+    { profileProviders: [], imageUrl: "https://legacy.test/artist" },
+    { profileProviders: ["lastfm"], imageUrl: null },
+  ])("refreshes incompatible profile data before serving it ($profileProviders)", async ({
+    profileProviders,
+    imageUrl,
+  }) => {
+    mocks.findArtistCache.mockResolvedValueOnce({
+      ...freshCache("Canonical Artist"),
+      profile: { ...PROFILE, imageUrl, bioSummary: "Legacy" },
+      profileProviders,
+    });
+    const app = await buildApp();
+    const response = await app.inject({ method: "GET", url: "/api/v1/artist-info?artistEntityId=artist-entity-1" });
+    expect(response.statusCode).toBe(200);
+    expect(response.json().profile).toEqual(PROFILE);
+    expect(mocks.fetchArtistProfileSnapshot).toHaveBeenCalledOnce();
+    expect(mocks.fetchArtistTopTracks).not.toHaveBeenCalled();
+    expect(mocks.fetchArtistEvents).not.toHaveBeenCalled();
   });
 
   it("returns a complete stale profile before its delayed background refresh settles", async () => {
@@ -320,6 +345,7 @@ describe("GET /api/v1/artist-info entity identity", () => {
     const pendingTracks = deferred<ReturnType<typeof complete<never[]>>>();
     const rootCache = {
       ...freshCache("Canonical Artist"),
+      profileProviders: ["deezer", "wikipedia"],
       profile: { ...PROFILE, similarArtists: ["Related Artist"] },
     };
     const similarCache = {
@@ -500,6 +526,7 @@ describe("GET /api/v1/artist-info similar artists", () => {
     const pendingTracks = deferred<ReturnType<typeof complete<never[]>>>();
     const rootCache = {
       ...freshCache("Canonical Artist"),
+      profileProviders: ["deezer", "wikipedia"],
       profile: { ...PROFILE, similarArtists: ["Related Artist"] },
     };
     mocks.findArtistCache.mockImplementation(async (identity) => (identity.kind === "name" ? null : rootCache));

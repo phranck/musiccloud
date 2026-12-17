@@ -368,7 +368,13 @@ describe("AlbumResolver: resolveAlbumTextSearch", () => {
     expect(result.links.length).toBeGreaterThan(0);
   });
 
-  it("should iterate adapters in registry order (Deezer first, post-Spotify-Feb-2026)", async () => {
+  it("skips Spotify for album discovery even when it would match", async () => {
+    mockTidalAdapter.searchAlbum.mockResolvedValue({ found: false });
+    await expect(resolveAlbumTextSearch("Random Access Memories")).rejects.toThrow();
+    expect(mockSpotifyAdapter.searchAlbum).not.toHaveBeenCalled();
+  });
+
+  it("should iterate adapters in registry order (Deezer first)", async () => {
     await resolveAlbumTextSearch("Random Access Memories");
 
     expect(mockDeezerAdapter.searchAlbum).toHaveBeenCalled();
@@ -490,10 +496,15 @@ describe("AlbumResolver: artwork fallback", () => {
 
     const result = await resolveAlbumUrl("https://tidal.com/album/999");
 
-    expect(result.sourceAlbum.artworkUrl).toBe("https://i.scdn.co/image/fallback-artwork.jpg");
+    expect(result.sourceAlbum.artworkUrl).toBe(MOCK_DEEZER_ALBUM.artworkUrl);
+    const spotify = result.links.find((link) => link.service === "spotify");
+    expect(spotify?.matchMethod).toBe("upc");
+    expect(spotify?.artworkUrl).toBeUndefined();
+    expect(spotify?.label).toBeUndefined();
+    expect(spotify?.upc).toBeUndefined();
   });
 
-  it("should keep existing artwork and not overwrite it", async () => {
+  it("borrows a permitted cover for a Spotify URL", async () => {
     mockSpotifyAdapter.getAlbum.mockResolvedValue(MOCK_SOURCE_ALBUM);
     mockDeezerAdapter.findAlbumByUpc.mockResolvedValue(MOCK_DEEZER_ALBUM);
     mockTidalAdapter.findAlbumByUpc.mockResolvedValue(null);
@@ -501,7 +512,7 @@ describe("AlbumResolver: artwork fallback", () => {
 
     const result = await resolveAlbumUrl("https://open.spotify.com/album/6dVIqQ8qmQ5GBnJ9shOYGE");
 
-    expect(result.sourceAlbum.artworkUrl).toBe("https://example.com/artwork.jpg");
+    expect(result.sourceAlbum.artworkUrl).toBe(MOCK_DEEZER_ALBUM.artworkUrl);
   });
 });
 
@@ -568,13 +579,13 @@ describe("AlbumResolver: Apple artwork", () => {
     vi.mocked(getActiveAdapters).mockResolvedValue([mockDeezerAdapter, mockSpotifyAdapter, mockTidalAdapter] as never);
   });
 
-  it("replaces an Apple album's cover with Spotify's, ahead of Deezer's", async () => {
+  it("borrows Deezer artwork for an Apple album even when Spotify matches", async () => {
     mockSpotifyAdapter.findAlbumByUpc.mockResolvedValue({ ...MOCK_SOURCE_ALBUM, artworkUrl: SPOTIFY_COVER });
     mockDeezerAdapter.findAlbumByUpc.mockResolvedValue(MOCK_DEEZER_ALBUM);
 
     const result = await resolveAlbumUrl(APPLE_ALBUM_URL);
 
-    expect(result.sourceAlbum.artworkUrl).toBe(SPOTIFY_COVER);
+    expect(result.sourceAlbum.artworkUrl).toBe(MOCK_DEEZER_ALBUM.artworkUrl);
   });
 
   it("keeps no cover for an Apple album when no other service has one", async () => {
@@ -620,11 +631,11 @@ describe("AlbumResolver: YouTube Music album destinations", () => {
     vi.stubEnv("YOUTUBE_API_KEY", "unit-key");
     mockRepo.findAlbumByUpc.mockResolvedValue(null);
     mockRepo.findAlbumPreviews.mockResolvedValue([]);
-    vi.mocked(getActiveAdapters).mockResolvedValue([mockSpotifyAdapter, youtubeAdapter] as never);
-    mockSpotifyAdapter.searchAlbum.mockResolvedValue({
+    vi.mocked(getActiveAdapters).mockResolvedValue([mockDeezerAdapter, youtubeAdapter] as never);
+    mockDeezerAdapter.searchAlbum.mockResolvedValue({
       found: true,
       album: {
-        ...MOCK_SOURCE_ALBUM,
+        ...MOCK_DEEZER_ALBUM,
         upc: undefined,
         title: "Legacy Code",
         artists: ["Faderhead"],
@@ -730,6 +741,7 @@ describe("AlbumResolver: YouTube Music album destinations", () => {
   });
 
   it("derives and persists YouTube Music when cached album resolution gains YouTube", async () => {
+    vi.mocked(getActiveAdapters).mockResolvedValue([mockSpotifyAdapter, youtubeAdapter] as never);
     mockRepo.findAlbumByUrl.mockResolvedValue({
       album: {
         ...MOCK_SOURCE_ALBUM,

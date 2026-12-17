@@ -11,7 +11,7 @@ import { fetchWithTimeout } from "../../lib/infra/fetch.js";
 import { log } from "../../lib/infra/logger.js";
 import { ResolveError } from "../../lib/resolve/errors.js";
 import { pickRecordingArtworkUrl } from "../artwork.js";
-import { getActiveAdapters } from "../index.js";
+import { getDiscoveryAdapters } from "../plugins/discovery.js";
 import type { NormalizedTrack, ServiceAdapter, ServiceId } from "../types.js";
 import { fillMissingServices, tryCache } from "./cache.js";
 import { completeFreshResolution } from "./completion.js";
@@ -145,8 +145,8 @@ export async function resolveUrlViaScrape(url: string, sourceServiceId: ServiceI
 
   log.debug("Resolver", `Scraped from page: "${scraped.title}" by ${scraped.artist}`);
 
-  // Search across all active adapters
-  const searchAdapters = await getActiveAdapters();
+  // A scraped title still needs discovery before any destination match.
+  const searchAdapters = await getDiscoveryAdapters();
   const query = { title: scraped.title, artist: scraped.artist };
 
   let bestSourceTrack: NormalizedTrack | null = null;

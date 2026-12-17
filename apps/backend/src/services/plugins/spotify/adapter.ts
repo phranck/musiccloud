@@ -5,44 +5,11 @@
  * from the Spotify Developer Dashboard. Token lifecycle goes through
  * the shared `TokenManager` (OAuth 2.0 client credentials flow).
  *
- * Spotify plays three distinct roles in the resolve pipeline:
- *
- * 1. **Disambiguation source.** The text-search variant with
- *    candidates (`searchTrackWithCandidates`) is implemented here and
- *    used by the POST resolve endpoint when the user enters free
- *    text and multiple plausible matches exist. The registry owns
- *    discovery order; this adapter does not assume it is the first source.
- *    Structured candidate ranking uses the shared recording-identity policy.
- * 2. **Artwork provider.** Catalog metadata can supply a missing recording
- *    cover. `services/recording-artwork.ts` owns persistence, while the shared
- *    artwork policy decides which observations may supply that cover.
- * 3. **Genre provider.** `getArtist` forwards optional genres as enrichment.
- *    Callers tolerate their absence rather than treating this provider as
- *    a guaranteed source of that field.
- *
- * ## Two search methods
- *
- * `searchTrack` (one-shot match) and `searchTrackWithCandidates`
- * (disambiguation) coexist because the cross-service resolve
- * (resolver.ts) calls `searchTrack` with structured queries and does
- * not need candidates, while the POST route calls
- * `searchTrackWithCandidates` for free-text input so it can surface
- * a picker UI.
- *
- * ## Structured vs free-text query syntax
- *
- * Both search methods branch on `isFreeTextSearch(query)` (the
- * resolver's free-text signal). Structured queries use Spotify's
- * field syntax (`track:X artist:Y album:Z`) which scopes the search
- * to those fields; free-text queries pass the raw string, trusting
- * Spotify's relevance ranking.
- *
- * ## Preview URL expiry
- *
- * The optional preview field is forwarded when Spotify reports it; metadata
- * alone does not prove that the clip remains playable. Expiry parsing and
- * response-level preference belong to `lib/preview-url.ts`, which the resolver
- * uses when selecting usable provider observations.
+ * Spotify is link-only. An incoming URL needs identifiers and enough
+ * identity evidence to match the same recording, release or artist elsewhere.
+ * For a destination, search results stay inside matching. The resolvers keep
+ * only the verified address, provider id and match evidence. Never expose
+ * discovery candidates, artwork, previews, labels, track lists or genres.
  *
  * ## `intl-<locale>` URL prefix
  *
@@ -56,7 +23,6 @@ import { log } from "../../../lib/infra/logger";
 import { TokenManager } from "../../../lib/infra/token-manager";
 import type { ResolveError } from "../../../lib/resolve/errors";
 import { serviceHttpError } from "../../../lib/resolve/service-errors";
-import { CANDIDATE_MIN_CONFIDENCE, MAX_CANDIDATES, SPOTIFY_SEARCH_LIMIT_MAX } from "../../constants.js";
 import type {
   AdapterCapabilities,
   AlbumCapabilities,
@@ -70,7 +36,6 @@ import type {
   NormalizedArtist,
   NormalizedTrack,
   SearchQuery,
-  SearchResultWithCandidates,
   ServiceAdapter,
 } from "../../types.js";
 import { artistSearchNames, uniqueArtistNames } from "../_shared/artists.js";
@@ -107,21 +72,8 @@ function mapTrack(raw: SpotifyTrackResponse): NormalizedTrack {
     artists: raw.artists.map((a: { name: string }) => a.name),
     albumName: raw.album?.name,
     durationMs: raw.duration_ms,
-    releaseDate: raw.album?.release_date,
-    isExplicit: raw.explicit,
-    artworkUrl: raw.album?.images?.[0]?.url,
-    previewUrl: raw.preview_url ?? undefined,
     webUrl: raw.external_urls?.spotify ?? `https://open.spotify.com/track/${raw.id}`,
   };
-}
-
-// Minimal types for the Spotify API album response fields we use
-interface SpotifyAlbumTrack {
-  id: string;
-  name: string;
-  track_number: number;
-  duration_ms: number;
-  external_ids?: { isrc?: string };
 }
 
 interface SpotifyAlbumResponse {
@@ -130,11 +82,8 @@ interface SpotifyAlbumResponse {
   artists: Array<{ name: string }>;
   release_date?: string;
   total_tracks?: number;
-  images?: Array<{ url: string; width: number; height: number }>;
   external_ids?: { upc?: string };
-  label?: string;
   external_urls?: { spotify?: string };
-  tracks?: { items: SpotifyAlbumTrack[] };
 }
 
 interface SpotifyAlbumSearchResponse {
@@ -150,15 +99,7 @@ function mapAlbum(raw: SpotifyAlbumResponse): NormalizedAlbum {
     artists: raw.artists.map((a) => a.name),
     releaseDate: raw.release_date,
     totalTracks: raw.total_tracks,
-    artworkUrl: raw.images?.[0]?.url,
-    label: raw.label,
     webUrl: raw.external_urls?.spotify ?? `https://open.spotify.com/album/${raw.id}`,
-    tracks: raw.tracks?.items.map((t) => ({
-      title: t.name,
-      trackNumber: t.track_number,
-      durationMs: t.duration_ms,
-      isrc: t.external_ids?.isrc,
-    })),
   };
 }
 
@@ -169,12 +110,8 @@ interface SpotifyTrackResponse {
   artists: Array<{ name: string }>;
   album?: {
     name: string;
-    release_date?: string;
-    images?: Array<{ url: string; width: number; height: number }>;
   };
   duration_ms: number;
-  explicit: boolean;
-  preview_url?: string | null;
   external_ids?: { isrc?: string };
   external_urls?: { spotify?: string };
 }
@@ -183,38 +120,23 @@ interface SpotifyTrackResponse {
 interface SpotifyArtistResponse {
   id: string;
   name: string;
-  images?: Array<{ url: string }>;
-  genres?: string[];
   external_urls?: { spotify?: string };
 }
 
 const capabilities: AdapterCapabilities = {
   supportsIsrc: true,
-  supportsPreview: true,
-  supportsArtwork: true,
+  supportsPreview: false,
+  supportsArtwork: false,
 };
 
 /** How many query alternatives the one-shot track search tries at most: `6`. */
 const SPOTIFY_TRACK_SEARCH_VARIANT_LIMIT = 6;
 
-/** How many of an artist's genres the adapter forwards: the first `5` Spotify lists. */
-const SPOTIFY_ARTIST_GENRE_LIMIT = 5;
-
-/**
- * Maps a Spotify artist to the shared artist shape, for both lookup and search.
- *
- * @param raw - An artist object from `/artists/{id}` or an artist search page.
- * @returns The artist with its first image, at most
- *   {@link SPOTIFY_ARTIST_GENRE_LIMIT} genres, and its Spotify page, which falls
- *   back to the canonical artist URL when Spotify sends none.
- */
 function mapArtist(raw: SpotifyArtistResponse): NormalizedArtist {
   return {
     sourceService: "spotify",
     sourceId: raw.id,
     name: raw.name,
-    imageUrl: raw.images?.[0]?.url,
-    genres: raw.genres?.slice(0, SPOTIFY_ARTIST_GENRE_LIMIT),
     webUrl: raw.external_urls?.spotify ?? `https://open.spotify.com/artist/${raw.id}`,
   };
 }
@@ -400,81 +322,12 @@ export const spotifyAdapter = {
     return result;
   },
 
-  /**
-   * Ranks bounded provider pages under the same identity rules as plain search.
-   * @param query - Free text or known recording metadata, including artist and duration evidence.
-   * @returns Ranked candidates; a partial page sequence requires a qualifying positive match.
-   * @throws Provider failures when incomplete pages would otherwise become negative evidence.
-   */
-  async searchTrackWithCandidates(query: SearchQuery): Promise<SearchResultWithCandidates> {
-    log.debug("Spotify", "searchTrackWithCandidates called with:", query);
-    const isFreeText = isFreeTextSearch(query);
-    const q = encodeURIComponent(
-      isFreeText ? query.title : spotifyFieldFilters(query.title, query.artist, query.album),
-    );
-
-    log.debug("Spotify", "Search query string:", q);
-
-    const items: SpotifyTrackResponse[] = [];
-    let lastFailedStatus = 0;
-    for (let offset = 0; offset < MAX_CANDIDATES; offset += SPOTIFY_SEARCH_LIMIT_MAX) {
-      const limit = Math.min(SPOTIFY_SEARCH_LIMIT_MAX, MAX_CANDIDATES - offset);
-      const response = await spotifyFetch(`/search?type=track&q=${q}&limit=${limit}&offset=${offset}`);
-
-      log.debug("Spotify", "API response status:", response.status, response.ok, "offset:", offset);
-
-      if (!response.ok) {
-        lastFailedStatus = response.status;
-        if (items.length > 0) break;
-        throw spotifyTrackSearchError(response.status, query.title);
-      }
-
-      const data = await response.json();
-      const pageItems = requireProviderCollection<SpotifyTrackResponse>(
-        data.tracks?.items,
-        Service.Spotify,
-        "candidate search",
-      );
-      items.push(...pageItems);
-      if (pageItems.length < limit) break;
-    }
-
-    if (items.length === 0) {
-      return {
-        bestMatch: { found: false, confidence: 0, matchMethod: "search" },
-        candidates: [],
-      };
-    }
-
-    const scored: Array<{ track: NormalizedTrack; confidence: number }> = [];
-
-    for (let i = 0; i < items.length; i++) {
-      const track = mapTrack(items[i]);
-      const confidence = scoreSearchCandidate(query, track, i);
-      scored.push({ track, confidence });
-    }
-
-    scored.sort((a, b) => b.confidence - a.confidence);
-
-    const best = scored[0];
-    const bestMatch = searchMatchResult("track", best.track, best.confidence);
-
-    if (lastFailedStatus) {
-      const error = spotifyTrackSearchError(lastFailedStatus, query.title);
-      if (!bestMatch.found) throw error;
-      logPartialTrackSearch("track_candidate_pagination", "positive_partial_candidates", error);
-    }
-    return {
-      bestMatch,
-      candidates: scored.filter((c) => c.confidence >= CANDIDATE_MIN_CONFIDENCE),
-    };
-  },
   // --- Album support ---
 
   albumCapabilities: {
     supportsUpc: true,
     supportsAlbumSearch: true,
-    supportsTrackListing: true,
+    supportsTrackListing: false,
   } satisfies AlbumCapabilities,
 
   detectAlbumUrl(url: string): string | null {

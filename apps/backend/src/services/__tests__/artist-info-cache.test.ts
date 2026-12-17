@@ -22,7 +22,7 @@ const PROFILE: ArtistProfile = {
 
 const PROFILE_SNAPSHOT: ArtistProfileSnapshot = {
   profile: PROFILE,
-  providers: ["spotify", "lastfm"],
+  providers: ["wikipedia"],
   unansweredFields: [],
 };
 
@@ -125,7 +125,7 @@ describe("artist-info refresh coordination", () => {
       identity: { kind: "entity", artistEntityId: "artist-1" },
       artistName: "Artist One",
       profile: PROFILE,
-      profileProviders: ["spotify", "lastfm"],
+      profileProviders: ["wikipedia"],
       profileUpdatedAt: STARTED_AT_MS,
       profileComplete: true,
     });
@@ -281,7 +281,12 @@ describe("artist-info refresh with a failing source", () => {
   it("replaces the answered fields of a stored profile and keeps its value for an unanswered one", async () => {
     const storedProfile: ArtistProfile = { ...PROFILE, bioSummary: null, genres: ["stored genre"] };
     const repo = cacheRepo(
-      storedRow({ profile: storedProfile, profileProviders: ["lastfm"], profileUpdatedAt: 1, profileComplete: false }),
+      storedRow({
+        profile: storedProfile,
+        profileProviders: ["musicbrainz"],
+        profileUpdatedAt: 1,
+        profileComplete: false,
+      }),
     );
     const fetchedProfile: ArtistProfile = {
       ...PROFILE,
@@ -306,7 +311,7 @@ describe("artist-info refresh with a failing source", () => {
       identity: { kind: "entity", artistEntityId: "artist-1" },
       artistName: "Artist One",
       profile: expectedProfile,
-      profileProviders: ["deezer", "wikipedia", "lastfm"],
+      profileProviders: ["deezer", "musicbrainz", "wikipedia"],
       profileUpdatedAt: STARTED_AT_MS,
       profileComplete: false,
     });

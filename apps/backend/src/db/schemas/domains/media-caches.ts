@@ -55,11 +55,8 @@ export const musicbrainzReleases = pgTable("musicbrainz_releases", {
   fetchedAt: timestamp("fetched_at", { withTimezone: true }).defaultNow().notNull(),
 });
 
-// Permanent cache for artist images (Spotify-backed). Used by genre-search
-// and artist-info to avoid redundant Spotify lookups. Rows never expire,
-// because images are small URLs that don't change often enough to warrant expiry.
 /**
- * Permanent cache of artist image URLs keyed by normalized artist name.
+ * Permanent cache of Deezer artist image URLs keyed by normalized artist name.
  * Used by genre search and artist-info flows to avoid repeated upstream image
  * lookups.
  */

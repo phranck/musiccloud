@@ -74,20 +74,45 @@ describe("isStoredPreviewFresh", () => {
   const NOW = 1_000_000;
 
   it("is fresh when a row has no expiry or expires later", () => {
-    expect(isStoredPreviewFresh([{ service: "deezer", expiresAt: null }], NOW)).toBe(true);
+    expect(
+      isStoredPreviewFresh([{ service: "deezer", url: "https://example.test/clip.mp3", expiresAt: null }], NOW),
+    ).toBe(true);
     expect(
       isStoredPreviewFresh(
         [
-          { service: "deezer", expiresAt: new Date(NOW - 1) },
-          { service: "spotify", expiresAt: new Date(NOW + 1) },
+          { service: "deezer", url: "https://example.test/clip.mp3", expiresAt: new Date(NOW - 1) },
+          { service: "tidal", url: "https://example.test/clip.mp3", expiresAt: new Date(NOW + 1) },
         ],
         NOW,
       ),
     ).toBe(true);
   });
 
+  it("keeps a Spotify link but ignores its permanent preview when deciding to refresh", () => {
+    expect(
+      isStoredPreviewFresh([{ service: "spotify", url: "https://p.scdn.co/clip.mp3", expiresAt: null }], NOW),
+    ).toBe(false);
+    expect(isStoredPreviewFresh([{ service: "deezer", url: "https://p.scdn.co/clip.mp3", expiresAt: null }], NOW)).toBe(
+      false,
+    );
+    expect(
+      isStoredPreviewFresh(
+        [{ service: "spotify", url: "https://cdnt-preview.dzcdn.net/clip.mp3", expiresAt: null }],
+        NOW,
+      ),
+    ).toBe(true);
+    expect(
+      fromCachedLinks([{ service: "spotify", url: CLEAN_URL, confidence: 1, matchMethod: "source" }])[0]?.url,
+    ).toBe(CLEAN_URL);
+  });
+
   it("is stale when every row has expired or there is none", () => {
-    expect(isStoredPreviewFresh([{ service: "deezer", expiresAt: new Date(NOW) }], NOW)).toBe(false);
+    expect(
+      isStoredPreviewFresh(
+        [{ service: "deezer", url: "https://example.test/clip.mp3", expiresAt: new Date(NOW) }],
+        NOW,
+      ),
+    ).toBe(false);
     expect(isStoredPreviewFresh([], NOW)).toBe(false);
   });
 
@@ -97,7 +122,9 @@ describe("isStoredPreviewFresh", () => {
    * refresh for that recording forever.
    */
   it("ignores a row of a service this build no longer knows", () => {
-    expect(isStoredPreviewFresh([{ service: "napster", expiresAt: null }], NOW)).toBe(false);
+    expect(
+      isStoredPreviewFresh([{ service: "napster", url: "https://example.test/clip.mp3", expiresAt: null }], NOW),
+    ).toBe(false);
   });
 });
 

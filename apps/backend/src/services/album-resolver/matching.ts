@@ -13,7 +13,8 @@ import type { ResolvedAlbumLink } from "../album-resolver.js";
 import { confidenceForMethod } from "../confidence.js";
 import { IDENTIFIER_MATCH_CONFIDENCE, LINK_QUALITY_THRESHOLD } from "../constants.js";
 import { getActiveAdapters } from "../index.js";
-import { collectSettledLinks } from "../resolved-links.js";
+import { canSupplyMetadata } from "../plugins/discovery.js";
+import { collectSettledLinks, sourceLink } from "../resolved-links.js";
 import type { AlbumMatchResult, AlbumSearchQuery, NormalizedAlbum, ServiceAdapter } from "../types.js";
 
 /**
@@ -133,11 +134,7 @@ async function inferAlbumViaIsrc(
   const confidence = ISRC_INFERENCE_CONFIDENCE_BASE + matchFraction * ISRC_INFERENCE_CONFIDENCE_SPAN;
 
   // Look up the matched album via resolveAlbumViaSearch to get a proper album
-  // URL, top-track preview URL, and artwork. The previous derived-URL approach
-  // (replace `/track/` with `/album/`) only works on services where track id
-  // == album id (e.g. Spotify) and produces broken links elsewhere (Deezer
-  // uses different ids). It also missed `topTrackPreviewUrl`, which is what
-  // the share page's preview player needs.
+  // URL. A track id cannot be assumed to identify an album.
   //
   // We feed the matched album name (not the source title) into the search and
   // override the confidence/matchMethod with our ISRC-derived values, since
@@ -202,6 +199,8 @@ export async function resolveAlbumOnService(
     try {
       const album = await adapter.findAlbumByUpc(sourceAlbum.upc);
       if (album) {
+        if (!canSupplyMetadata(adapter))
+          return sourceLink(adapter, album, { confidence: IDENTIFIER_MATCH_CONFIDENCE, matchMethod: "upc" });
         return {
           service: adapter.id,
           displayName: adapter.displayName,
@@ -280,6 +279,12 @@ async function resolveAlbumViaSearch(
   const result: AlbumMatchResult = await adapter.searchAlbum(query);
 
   if (!result.found || !result.album) return null;
+
+  if (!canSupplyMetadata(adapter))
+    return sourceLink(adapter, result.album, {
+      confidence: confidenceForMethod(result.matchMethod, result.confidence),
+      matchMethod: result.matchMethod,
+    });
 
   // Search endpoints (e.g. Deezer /search/album) don't return tracks, so topTrackPreviewUrl
   // is missing. Fetch full album details only when the adapter can supply a preview.

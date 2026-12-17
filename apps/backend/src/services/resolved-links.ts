@@ -15,6 +15,7 @@ import type { PersistTrackData, PreviewRow } from "../db/repository.js";
 import { log } from "../lib/infra/logger.js";
 import { stripTrackingParams } from "../lib/platform/url.js";
 import { isPreviewFresh } from "../lib/preview-url.js";
+import { isSpotifyMediaUrl } from "../lib/spotify-media.js";
 import { isValidServiceId, type ServiceAdapter, type ServiceId } from "./types.js";
 
 /**
@@ -111,7 +112,7 @@ export function fromCachedLinks(rows: readonly CachedLinkRow[]): CachedResolvedL
 /**
  * Decides whether any stored preview of a track or album can still be played.
  *
- * A row naming a service this build does not know is ignored. Its URL points at
+ * Spotify audio and unknown services cannot suppress a refresh. A URL may point at
  * a removed service's host, and an unsigned one never expires, so counting it
  * would skip the Deezer refresh for that recording for good.
  *
@@ -122,10 +123,13 @@ export function fromCachedLinks(rows: readonly CachedLinkRow[]): CachedResolvedL
  *   row at all.
  */
 export function isStoredPreviewFresh(
-  previews: readonly Pick<PreviewRow, "service" | "expiresAt">[],
+  previews: readonly Pick<PreviewRow, "service" | "url" | "expiresAt">[],
   now: number = Date.now(),
 ): boolean {
-  return previews.some((preview) => isValidServiceId(preview.service) && isPreviewFresh(preview.expiresAt, now));
+  return previews.some(
+    (preview) =>
+      isValidServiceId(preview.service) && !isSpotifyMediaUrl(preview.url) && isPreviewFresh(preview.expiresAt, now),
+  );
 }
 
 /**

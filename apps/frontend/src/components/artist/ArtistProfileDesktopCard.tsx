@@ -52,7 +52,7 @@ export function ArtistProfileDesktopCard({
   return (
     <ArtistCardShell
       title={title}
-      footer={<SectionCardFooterText>{providedBy}</SectionCardFooterText>}
+      footer={providedBy && <SectionCardFooterText>{providedBy}</SectionCardFooterText>}
       isRefreshing={isRefreshing}
     >
       <div className="px-3 pt-0 pb-2">
