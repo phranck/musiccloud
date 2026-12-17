@@ -18,7 +18,9 @@ interface HeroInputProps {
   /** Called on every keystroke / paste. */
   onChange: (value: string) => void;
   onSubmit: (query: string) => void;
-  onClear: () => void;
+  onClear?: () => void;
+  /** Narrower result field with full controls and no mount focus. */
+  share?: boolean;
   onFocus?: () => void;
   onBlur?: () => void;
   state: InputState;
@@ -58,6 +60,7 @@ export function HeroInput({
   onBlur,
   state,
   compact = false,
+  share = false,
   songName,
   leadingControl,
   decoration,
@@ -70,6 +73,7 @@ export function HeroInput({
   // Focus input on mount for non-touch devices only. A direct share-page
   // Escape exit sets a one-shot flag so the landing field regains focus.
   useEffect(() => {
+    if (share) return;
     let forceFocus = false;
     try {
       forceFocus = window.sessionStorage.getItem("mc:focusHero") === "1";
@@ -82,7 +86,7 @@ export function HeroInput({
       const timer = setTimeout(() => inputRef.current?.focus(), 50);
       return () => clearTimeout(timer);
     }
-  }, []);
+  }, [share]);
 
   const cancelAutoSubmit = useCallback(() => {
     if (autoSubmitTimer.current) {
@@ -91,24 +95,21 @@ export function HeroInput({
     }
   }, []);
 
+  useEffect(() => cancelAutoSubmit, [cancelAutoSubmit]);
+
   const handlePaste = useCallback(
     (e: React.ClipboardEvent<HTMLInputElement>) => {
       const pastedText = e.clipboardData.getData("text").trim();
-      if (!pastedText) return;
+      if (e.currentTarget.readOnly || (!isMusicLink(pastedText) && !parseJamendoLink(pastedText))) return;
 
-      setTimeout(() => {
-        // A link on the host of a service the backend resolves from is submitted
-        // at once. The backend admits links through the same table, so no
-        // supported service needs Enter. A Jamendo track, album or artist link is
-        // recognized through the parser the submit path uses.
-        if (isMusicLink(pastedText) || parseJamendoLink(pastedText) !== null) {
-          autoSubmitTimer.current = setTimeout(() => {
-            onSubmit(pastedText);
-          }, 300);
-        }
-      }, 0);
+      // A recognized link is the whole next query. Keep the submitted link
+      // and the editable draft identical even when replacing an old search.
+      e.preventDefault();
+      cancelAutoSubmit();
+      onChange(pastedText);
+      autoSubmitTimer.current = setTimeout(() => onSubmit(pastedText), 300);
     },
-    [onSubmit],
+    [onSubmit, onChange, cancelAutoSubmit],
   );
 
   const updateInputValue = useCallback(
@@ -122,7 +123,7 @@ export function HeroInput({
   const handleClear = useCallback(() => {
     cancelAutoSubmit();
     onChange("");
-    onClear();
+    onClear?.();
     inputRef.current?.focus();
   }, [onClear, cancelAutoSubmit, onChange]);
 
@@ -134,17 +135,19 @@ export function HeroInput({
       if (e.key === "Enter" && value.trim() && state !== InputState.Loading) {
         onSubmit(value.trim());
       } else if (e.key === "Escape") {
+        if (share && value) e.stopPropagation();
         handleClear();
       }
     },
-    [value, state, onSubmit, cancelAutoSubmit, handleClear],
+    [value, state, share, onSubmit, cancelAutoSubmit, handleClear],
   );
 
   const handleSubmitClick = useCallback(() => {
+    cancelAutoSubmit();
     if (value.trim() && state !== InputState.Loading) {
       onSubmit(value.trim());
     }
-  }, [value, state, onSubmit]);
+  }, [value, state, onSubmit, cancelAutoSubmit]);
 
   const displayValue = state === InputState.Success && songName ? songName : value;
 
@@ -157,7 +160,7 @@ export function HeroInput({
         // field's contents (a transform: scaleX would squash the input + buttons);
         // the reflow is confined to this flat pill, so it stays cheap.
         "relative w-full transition-[max-width] duration-500",
-        state === InputState.Success || compact
+        state === InputState.Success || compact || share
           ? "max-w-full sm:max-w-[480px]"
           : "max-w-full sm:max-w-[520px] md:max-w-[640px]",
       )}

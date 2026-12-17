@@ -1,10 +1,11 @@
 import { navigate } from "astro:transitions/client";
 import { type MouseEvent, useCallback, useRef } from "react";
 import { type ArtistInfoContext, ShareLayout } from "@/components/share/ShareLayout";
-import { ShareLogoHeader } from "@/components/share/ShareLogoHeader";
+import { ShareSearchHeader } from "@/components/share/ShareSearchHeader";
 import { ShareSupportPrompt } from "@/components/share/ShareSupportPrompt";
 import { useOverlayEscape } from "@/hooks/useOverlayEscape";
 import type { SupportPromptSlotData } from "@/lib/support/support-prompts";
+import { ResolveMode } from "@/lib/types/app";
 import type { ShareContentConfiguration } from "@/lib/types/media-card";
 
 interface SharePageShellProps {
@@ -50,7 +51,7 @@ export function SharePageShell({
 
   return (
     <main id="main-content" className="flex-1 flex flex-col items-center px-4 sm:px-6 pt-content-safe pb-12">
-      <ShareLogoHeader onLogoClick={handleLogoClick} />
+      <ShareSearchHeader initialMode={ResolveMode.Commercial} onLogoClick={handleLogoClick} />
       <ShareSupportPrompt shareId={shareId} supportPrompts={supportPrompts} />
       {/* `animate-fade-in` stays CSS deliberately (MC-029 Task 2.5 exception):
           this island is client:load in the synchronous document, so the share

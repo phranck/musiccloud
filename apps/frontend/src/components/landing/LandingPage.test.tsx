@@ -161,6 +161,42 @@ afterEach(() => {
   vi.restoreAllMocks();
 });
 
+describe("Share searches", () => {
+  it("consumes a direct search once and preserves router state", async () => {
+    mockResolveFetch({ status: "disambiguation", candidates: [{ id: "c1" }] });
+    const previous = window.history.state;
+    try {
+      window.history.replaceState({ index: 4, shareSearch: "Massive Attack" }, "", "/");
+      render(<LandingPage />);
+      await screen.findByText("cancel-disambiguation");
+      expect(window.history.state).toEqual({ index: 4 });
+      expect(screen.getByLabelText(HERO_INPUT_LABEL)).toHaveValue("Massive Attack");
+      expect(fetch).toHaveBeenCalledTimes(1);
+    } finally {
+      window.history.replaceState(previous, "");
+    }
+  });
+
+  it("keeps the query editable without seasonal layers and clears it without leaving the result", async () => {
+    season.litCandles = 2;
+    mockResolveFetch(TRACK_RESOLVE_RESPONSE);
+    render(<LandingPage />);
+    await submitQuery("Test song");
+    await completeHeroDiscExit();
+    const input = screen.getByLabelText(HERO_INPUT_LABEL);
+    expect(input).toHaveValue("Test song");
+    expect(input).not.toHaveAttribute("readonly");
+    expect(document.querySelector(".mc-xmas-layer")).toBeNull();
+    fireEvent.keyDown(input, { key: "Escape" });
+    expect(input).toHaveValue("");
+    expect(input).toHaveFocus();
+    expect(screen.getByLabelText("Go to musiccloud home")).toBeInTheDocument();
+    await submitQuery("Another song");
+    await completeHeroDiscExit();
+    expect(screen.getByLabelText(HERO_INPUT_LABEL)).toHaveValue("Another song");
+  });
+});
+
 describe("LandingPage search-field return flip wiring", () => {
   it("arms the return flip when a resolved result is cleared via the share logo", async () => {
     mockResolveFetch(TRACK_RESOLVE_RESPONSE);
@@ -191,9 +227,9 @@ describe("LandingPage search-field return flip wiring", () => {
     // completion so the share view can replace the hero field.
     await completeHeroDiscExit();
 
-    // Result view: the share-style layout replaces the hero field entirely.
+    // The result keeps the original query editable.
     const homeLink = await screen.findByLabelText("Go to musiccloud home");
-    expect(screen.queryByLabelText(HERO_INPUT_LABEL)).toBeNull();
+    expect(screen.getByLabelText(HERO_INPUT_LABEL)).toHaveValue("https://open.spotify.com/track/x");
 
     // Logo click starts the clearing slide-out tween on the results panel;
     // completing it fires the timeline's onComplete, which hands over to the

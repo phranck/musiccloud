@@ -57,3 +57,25 @@ describe("HeroInput Enter", () => {
     expect(onSubmit).toHaveBeenCalledWith("https://open.spotify.com/track/123");
   });
 });
+
+describe("HeroInput link paste", () => {
+  it.each(["Enter", "click", "unmount"])("cancels the queued submit on %s", (action) => {
+    vi.useFakeTimers();
+    try {
+      const onSubmit = vi.fn();
+      const url = "https://open.spotify.com/track/2WfaOiMkCvy7F5fcp2zZ8L";
+      const { unmount } = render(
+        <HeroInput share value={url} onChange={vi.fn()} onSubmit={onSubmit} state={InputState.Idle} />,
+      );
+      const input = screen.getByLabelText(SEARCH_INPUT_LABEL);
+      fireEvent.paste(input, { clipboardData: { getData: () => url } });
+      if (action === "Enter") fireEvent.keyDown(input, { key: action });
+      else if (action === "click") fireEvent.click(screen.getByLabelText("Search"));
+      else unmount();
+      vi.advanceTimersByTime(500);
+      expect(onSubmit).toHaveBeenCalledTimes(action === "unmount" ? 0 : 1);
+    } finally {
+      vi.useRealTimers();
+    }
+  });
+});

@@ -2,11 +2,12 @@ import { navigate } from "astro:transitions/client";
 import type { ArtistInfoResponse } from "@musiccloud/shared";
 import { type MouseEvent, useCallback, useRef } from "react";
 import { ShareLayout } from "@/components/share/ShareLayout";
-import { ShareLogoHeader } from "@/components/share/ShareLogoHeader";
+import { ShareSearchHeader } from "@/components/share/ShareSearchHeader";
 import { ShareSupportPrompt } from "@/components/share/ShareSupportPrompt";
 import { useOverlayEscape } from "@/hooks/useOverlayEscape";
 import { ccTrackResolver } from "@/lib/resolve/track-resolver";
 import type { SupportPromptSlotData } from "@/lib/support/support-prompts";
+import { ResolveMode } from "@/lib/types/app";
 import type { ShareContentConfiguration } from "@/lib/types/media-card";
 
 interface CcSharePageShellProps {
@@ -70,7 +71,7 @@ export function CcSharePageShell({
 
   return (
     <main id="main-content" className="flex-1 flex flex-col items-center px-4 sm:px-6 pt-content-safe pb-12">
-      <ShareLogoHeader onLogoClick={handleLogoClick} />
+      <ShareSearchHeader initialMode={ResolveMode.Cc} onLogoClick={handleLogoClick} />
       <ShareSupportPrompt shareId={shareId} supportPrompts={supportPrompts} />
       {/* See SharePageShell: CSS fade plays from the initial HTML before hydration. */}
       <div className="w-full animate-fade-in">

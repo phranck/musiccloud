@@ -250,3 +250,43 @@ describe("ShareLayout cover nudge playback timing", () => {
     expect(coverNudgeRequested()).toBe(false);
   });
 });
+
+it("abandons a popular track when a new search unmounts the share page", async () => {
+  const title = document.title;
+  const url = window.location.href;
+  const state = window.history.state;
+  let finish!: () => void;
+  const slow = new Promise<void>((resolve) => {
+    finish = resolve;
+  });
+  const trackResolver = vi.fn(async (_candidate: string, _context: { signal: AbortSignal }) => {
+    // Deliberately finish even if the request has been cancelled.
+    await slow;
+    return {
+      config: RESOLVED_CONFIG,
+      shortUrl: RESOLVED_CONFIG.shortUrl,
+      artistName: "John Coltrane",
+      pageTitle: "Old track",
+    };
+  });
+  try {
+    const { unmount } = render(
+      <ShareLayout config={SHARE_CONFIG} artistName="John Coltrane" trackResolver={trackResolver} />,
+    );
+    fireEvent.click(screen.getByTestId("artist-panel"));
+    expect(trackResolver).toHaveBeenCalledOnce();
+    unmount();
+    window.history.replaceState(null, "", "/new-search");
+    document.title = "New search";
+    await act(async () => {
+      finish();
+      await slow;
+    });
+    expect.soft(window.location.pathname).toBe("/new-search");
+    expect.soft(document.title).toBe("New search");
+    expect(trackResolver.mock.calls[0]?.[1].signal.aborted).toBe(true);
+  } finally {
+    window.history.replaceState(state, "", url);
+    document.title = title;
+  }
+});

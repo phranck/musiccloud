@@ -55,7 +55,7 @@ interface UseAppStateResult {
   isGenreBrowsing: boolean;
   isGenreSearching: boolean;
   isGenreSearchLoading: boolean;
-  handleSubmit: (url: string) => Promise<void>;
+  handleSubmit: (url: string, searchMode?: ResolveMode) => Promise<void>;
   handleSelectCandidate: (candidate: DisambiguationCandidate, revealAfter?: Promise<void>) => Promise<void>;
   handleSelectGenreResult: (webUrl: string, id: string) => Promise<void>;
   handleBack: () => void;
@@ -113,7 +113,7 @@ export function useAppState(mode: ResolveMode = ResolveMode.Commercial): UseAppS
   const inFlight = useInFlightRequest();
 
   const handleSubmit = useCallback(
-    async (url: string) => {
+    async (url: string, searchMode = mode) => {
       const request = inFlight.begin();
       sendMusicSignal(SearchSignal.Submitted);
       dispatch({ type: "SUBMIT" });
@@ -123,7 +123,7 @@ export function useAppState(mode: ResolveMode = ResolveMode.Commercial): UseAppS
       const isJamendoLink = parseJamendoLink(url) !== null;
       if (isJamendoLink) setResolveMode(ResolveMode.Cc);
       try {
-        const useCc = isJamendoLink || mode === ResolveMode.Cc;
+        const useCc = isJamendoLink || searchMode === ResolveMode.Cc;
         const endpoint = useCc ? ENDPOINTS.frontend.ccResolve : ENDPOINTS.frontend.resolve;
         const response = await resolveFetch(endpoint, { query: url }, request.signal);
         const data = (await response.json()) as
@@ -149,6 +149,7 @@ export function useAppState(mode: ResolveMode = ResolveMode.Commercial): UseAppS
           dispatch({
             type: "GENRE_SEARCH",
             payload: {
+              mode: useCc ? ResolveMode.Cc : ResolveMode.Commercial,
               query: url,
               queryDetails: data.query,
               results: data.results,
@@ -226,6 +227,8 @@ export function useAppState(mode: ResolveMode = ResolveMode.Commercial): UseAppS
    */
   const handleSelectGenreResult = useCallback(
     async (webUrl: string, id: string) => {
+      if (!genreSearchPayload) return;
+      const isCc = genreSearchPayload.mode === ResolveMode.Cc;
       const request = inFlight.begin();
       dispatch({ type: "SELECT_GENRE_RESULT", selectedId: id });
       try {
@@ -233,11 +236,11 @@ export function useAppState(mode: ResolveMode = ResolveMode.Commercial): UseAppS
         // `id = "jamendo:<id>"`, fed straight back as `selectedCandidate`, so the
         // result stays 100% Jamendo. Commercial results resolve the picked Deezer URL.
         const response = await resolveFetch(
-          mode === ResolveMode.Cc ? ENDPOINTS.frontend.ccResolve : ENDPOINTS.frontend.resolve,
-          mode === ResolveMode.Cc ? { selectedCandidate: id } : { query: webUrl },
+          isCc ? ENDPOINTS.frontend.ccResolve : ENDPOINTS.frontend.resolve,
+          isCc ? { selectedCandidate: id } : { query: webUrl },
           request.signal,
         );
-        if (mode === ResolveMode.Cc) {
+        if (isCc) {
           const data = (await response.json()) as CcResolveData;
           if (!request.isCurrent()) return;
           sendMusicSignal(ResolveSignal.Completed);
@@ -255,7 +258,7 @@ export function useAppState(mode: ResolveMode = ResolveMode.Commercial): UseAppS
         dispatchResolveError(dispatch, err);
       }
     },
-    [inFlight, mode],
+    [inFlight, genreSearchPayload],
   );
 
   // Leaving a screen abandons its request, so its answer cannot land on the

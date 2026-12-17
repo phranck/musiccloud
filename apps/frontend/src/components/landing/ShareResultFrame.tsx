@@ -1,7 +1,6 @@
 import { useGSAP } from "@gsap/react";
-import { type MouseEvent, type ReactNode, type RefObject, Suspense } from "react";
+import { type ReactNode, type RefObject, Suspense } from "react";
 import { ShareResultPlaceholder } from "@/components/landing/ShareResultPlaceholder";
-import { ShareLogoHeader } from "@/components/share/ShareLogoHeader";
 import { FadeInOnMount } from "@/components/ui/FadeInOnMount";
 import { animateSlideOutDown } from "@/lib/motion/entrances";
 
@@ -10,8 +9,8 @@ interface ShareResultFrameProps {
   children: ReactNode;
   /** Focus target so keyboard users land on the result; also the slide-out target. */
   resultsPanelRef: RefObject<HTMLDivElement | null>;
-  /** Home-link handler (begins the clear/return flow). */
-  handleShareLogoClick: (event: MouseEvent<HTMLAnchorElement>) => void;
+  /** Logo and editable share search. */
+  header: ReactNode;
   /**
    * Whether the clearing slide-out is running. When omitted (the CC path), the
    * frame renders no slide-out and stays fully interactive.
@@ -44,14 +43,14 @@ interface ShareResultFrameProps {
  *
  * @param children - The configured `<ShareLayout/>`.
  * @param resultsPanelRef - Focus / slide-out target ref.
- * @param handleShareLogoClick - Home-link click handler.
+ * @param header - Home-link click handler.
  * @param isClearing - Whether the clearing slide-out is active (commercial only).
  * @param onClearSlideOutComplete - Slide-out completion callback (commercial only).
  */
 export function ShareResultFrame({
   children,
   resultsPanelRef,
-  handleShareLogoClick,
+  header,
   isClearing = false,
   onClearSlideOutComplete,
 }: ShareResultFrameProps) {
@@ -74,7 +73,7 @@ export function ShareResultFrame({
       tabIndex={-1}
       className={`outline-none w-full ${isClearing ? "pointer-events-none" : ""}`}
     >
-      <ShareLogoHeader onLogoClick={handleShareLogoClick} />
+      {header}
       <FadeInOnMount>
         <Suspense fallback={<ShareResultPlaceholder />}>{children}</Suspense>
       </FadeInOnMount>

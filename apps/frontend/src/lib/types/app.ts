@@ -30,6 +30,8 @@ export interface GenreSearchResults {
  * lists, and any non-fatal parser observations.
  */
 export interface GenreSearchPayload {
+  /** The catalog that issued these candidates, independent of the next search mode. */
+  mode: ResolveMode;
   /** Exact query string the user submitted — used to repopulate the hero input on back-navigation. */
   query: string;
   /** Parsed view of the query, used to build the natural-language headline. */
