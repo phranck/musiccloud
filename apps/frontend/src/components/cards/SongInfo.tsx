@@ -263,6 +263,7 @@ export const SongInfo = memo(function SongInfo({
         <VfdInfoDisplay
           title={title}
           artist={artist}
+          album={album}
           detailLine={detailLine}
           metaLine={metaLine}
           statusLine={statusLine}

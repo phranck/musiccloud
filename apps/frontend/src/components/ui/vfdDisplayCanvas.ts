@@ -274,8 +274,12 @@ function lineCanvasColumns(
     }
 
     const effectiveMarquee = defaultMarqueeMode(content, marquee);
+    const selection =
+      line === state.lines[rowIndex] && content === (line.sections?.[0]?.content ?? line.content)
+        ? state.selectionRows?.get(rowIndex)
+        : undefined;
     const animateMarquee =
-      !state.prefersReducedMotion &&
+      (!state.prefersReducedMotion || selection) &&
       shouldMarquee(content, effectiveMarquee, visibleCells) &&
       contentCanvasPixelColumns(content, brightness).length > vfdColumnCountForCells(visibleCells);
 
@@ -284,8 +288,27 @@ function lineCanvasColumns(
     const sourceColumns = contentCanvasPixelColumns(content, brightness);
     const overflowColumns = Math.max(0, sourceColumns.length - vfdColumnCountForCells(visibleCells));
     touchedMarqueeKeys.add(marqueeKey);
+    // During a drag or touch selection the browser owns horizontal scrolling.
+    // Paint the same viewport, including when dragging past either visible edge.
+    const range = selection?.ownerDocument.getSelection();
+    const selecting =
+      selection &&
+      (selection.matches(":active") || (range && !range.isCollapsed && selection.contains(range.anchorNode)));
+    const previous = state.marqueeStates.get(marqueeKey);
+    const previousOffset = previous?.offset;
+    if (previous && (selecting || state.prefersReducedMotion)) previous.previousFrameTime = null;
     const marqueeState = marqueeStateFor(state, marqueeKey, now, overflowColumns);
-    hasActiveMarquee = true;
+    hasActiveMarquee = !state.prefersReducedMotion;
+    if (selection) {
+      if (selecting) {
+        marqueeState.offset = Math.min(overflowColumns, Math.round(Math.abs(selection.scrollLeft) / VFD_DOT_PITCH));
+      } else {
+        if (state.prefersReducedMotion) marqueeState.offset = 0;
+        if (state.prefersReducedMotion || previousOffset !== marqueeState.offset) {
+          selection.scrollLeft = marqueeState.offset * VFD_DOT_PITCH * (rightToLeft ? -1 : 1);
+        }
+      }
+    }
     // Right-to-left text starts at its right end, so its marquee runs mirrored.
     const offset = rightToLeft ? overflowColumns - marqueeState.offset : marqueeState.offset;
     return scrolledCanvasPixelColumns(content, brightness, visibleCells, offset);

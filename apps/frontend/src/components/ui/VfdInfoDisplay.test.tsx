@@ -4,7 +4,7 @@ import type { VfdDisplayLine, VfdDisplayProps } from "@/components/ui/VfdDisplay
 
 /**
  * VfdInfoDisplay composes the generic `VfdDisplay` into the fixed four-row
- * track-info layout. `VfdDisplay` renders onto a canvas (no DOM text), so the
+ * track-info layout. The canvas and native selection share the same model. The
  * line model is the testable surface: the mock captures the props handed to
  * `VfdDisplay` and the assertions inspect the resulting `lines`/`ariaLabel`.
  */
@@ -37,6 +37,7 @@ describe("VfdInfoDisplay", () => {
       <VfdInfoDisplay
         title="Blue Train"
         artist="John Coltrane"
+        album="Blue Train"
         detailLine="Blue Train · E"
         metaLine="6:45 · 1958"
         statusLine="READY"
@@ -45,6 +46,7 @@ describe("VfdInfoDisplay", () => {
 
     const lines = lastLines();
     expect(lines).toHaveLength(4);
+    expect(lines.map((line) => line.selectableText)).toEqual(["Blue Train", "John Coltrane", "Blue Train", undefined]);
     // Row 1: title + right-pinned meta as two sections.
     expect(lines[0].sections).toHaveLength(2);
     expect(lines[0].sections?.[0].content).toBe("Blue Train");
