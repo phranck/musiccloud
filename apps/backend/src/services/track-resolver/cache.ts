@@ -16,6 +16,7 @@ import { filterDisabledLinks, getActiveAdapters } from "../index.js";
 import { keepRecordingArtwork } from "../recording-artwork.js";
 import { fromCachedLinks, isStoredPreviewFresh, uniqueAdaptersByService } from "../resolved-links.js";
 import type { ServiceLinkLookup } from "../service-link-lookup.js";
+import { releaseConflict } from "../track-release.js";
 import type { ServiceAdapter } from "../types.js";
 import { normalizeTrackLinks } from "./completion.js";
 import { indicesStillRunning, resolveOnServiceWithTimeout } from "./fan-out.js";
@@ -81,14 +82,19 @@ export async function tryCache(lookup: {
   url?: string;
   serviceLink?: ServiceLinkLookup;
   isrc?: string;
+  albumName?: string;
 }): Promise<ResolutionResult | null> {
   try {
     const repo = await getRepository();
     let cached = lookup.url ? await repo.findTrackByUrl(lookup.url) : null;
     if (!cached && lookup.serviceLink) {
       cached = await repo.findTrackByServiceLink(lookup.serviceLink.service, lookup.serviceLink.externalId);
+      if (cached && releaseConflict(cached.track.albumName, lookup.albumName)) cached = null;
     }
-    if (!cached && lookup.isrc) cached = await repo.findTrackByIsrc(lookup.isrc);
+    if (!cached && lookup.isrc) {
+      cached = await repo.findTrackByIsrc(lookup.isrc, lookup.albumName);
+      if (cached && releaseConflict(cached.track.albumName, lookup.albumName)) return null;
+    }
     if (!cached) return null;
 
     const links: ResolvedLink[] = fromCachedLinks(cached.links);

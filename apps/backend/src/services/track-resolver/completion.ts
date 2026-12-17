@@ -10,6 +10,7 @@ import { pickPreferredPreview } from "../../lib/preview-url.js";
 import { pickRecordingArtworkUrl, RECORDING_ARTWORK_LOOKUP_SERVICES } from "../artwork.js";
 import { collectTrackExternalIds } from "../external-ids.js";
 import { filterDisabledLinks, getActiveAdapters } from "../index.js";
+import { releaseConflict } from "../track-release.js";
 import type { NormalizedTrack, ServiceId } from "../types.js";
 import type { ResolutionResult, ResolvedLink } from "./types.js";
 
@@ -58,7 +59,11 @@ export async function completeFreshResolution(
 async function withKeptArtwork(sourceTrack: NormalizedTrack, links: readonly ResolvedLink[]): Promise<NormalizedTrack> {
   let artworkUrl = pickRecordingArtworkUrl(sourceTrack.artworkUrl, links, sourceTrack.sourceService);
   if (!artworkUrl && sourceTrack.isrc) {
-    artworkUrl = await findArtworkByIsrc(sourceTrack.isrc, new Set(links.map((link) => link.service)));
+    artworkUrl = await findArtworkByIsrc(
+      sourceTrack.isrc,
+      new Set(links.map((link) => link.service)),
+      sourceTrack.albumName,
+    );
   }
   return { ...sourceTrack, artworkUrl };
 }
@@ -69,16 +74,22 @@ async function withKeptArtwork(sourceTrack: NormalizedTrack, links: readonly Res
  * @param isrc - The track's ISRC.
  * @param considered - Services whose link is already in the result. They are
  *   skipped, because their cover was part of the pick that came up empty.
+ * @param albumName - Release whose cover is missing.
  * @returns The first cover that may be kept, or `undefined`. A service that
  *   fails is logged as a deviation and the next one is asked.
  */
-async function findArtworkByIsrc(isrc: string, considered: ReadonlySet<string>): Promise<string | undefined> {
+async function findArtworkByIsrc(
+  isrc: string,
+  considered: ReadonlySet<string>,
+  albumName?: string,
+): Promise<string | undefined> {
   const active = await getActiveAdapters();
   for (const serviceId of RECORDING_ARTWORK_LOOKUP_SERVICES) {
     const adapter = active.find((candidate) => candidate.id === serviceId);
     if (!adapter || considered.has(serviceId)) continue;
     try {
       const track = await adapter.findByIsrc(isrc);
+      if (releaseConflict(albumName, track?.albumName)) continue;
       const artworkUrl = pickRecordingArtworkUrl(track?.artworkUrl);
       if (artworkUrl) return artworkUrl;
     } catch (error) {

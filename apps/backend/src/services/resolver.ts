@@ -28,8 +28,8 @@
  * ## Cache identity is not destination completeness
  *
  * The URL path checks canonical URL, then a known provider id, then ISRC after
- * fetching metadata. Provider-id cache lookup accepts source/identifier links,
- * not potentially ambiguous text matches. Candidate selection also checks the
+ * fetching metadata. Provider-id cache lookup requires one confirmed source.
+ * ISRC lookup checks the named release. Candidate selection also checks the
  * fetched canonical URL because video sources have no ISRC.
  *
  * Every recognized cache hit enters `fillMissingServices`. It preserves newly
@@ -307,7 +307,7 @@ async function resolveCanonicalUrl(cleanUrl: string): Promise<ResolutionResult> 
 
   // 3b. Cache lookup by ISRC (in case same track was resolved via different URL)
   if (sourceTrack.isrc) {
-    const cachedByIsrc = await tryCache({ isrc: sourceTrack.isrc });
+    const cachedByIsrc = await tryCache({ isrc: sourceTrack.isrc, albumName: sourceTrack.albumName });
     if (cachedByIsrc)
       return fillMissingServices(cachedByIsrc, [
         resolvedTrackLink(sourceAdapter, sourceTrack, IDENTIFIER_MATCH_CONFIDENCE, "source"),
@@ -333,7 +333,7 @@ async function resolveCanonicalUrl(cleanUrl: string): Promise<ResolutionResult> 
 
 /**
  * Resolves a recording that a text search matched on one service: from the
- * cache when its ISRC is already stored, otherwise across every other service.
+ * cache when a compatible release is stored, otherwise across the other services.
  *
  * @param adapter - The service whose search matched.
  * @param track - The matched recording.
@@ -347,7 +347,7 @@ async function resolveFromSearchMatch(
 ): Promise<ResolutionResult> {
   // Cache lookup by ISRC before full cross-service resolve
   if (track.isrc) {
-    const cached = await tryCache({ isrc: track.isrc });
+    const cached = await tryCache({ url: track.webUrl, isrc: track.isrc, albumName: track.albumName });
     if (cached) return fillMissingServices(cached, [resolvedTrackLink(adapter, track, confidence, "search")]);
   }
 
@@ -505,6 +505,7 @@ export async function resolveSelectedCandidate(candidateId: string): Promise<Res
     url: sourceTrack.webUrl,
     serviceLink: serviceLinkLookup(adapter, trackId),
     isrc: sourceTrack.isrc,
+    albumName: sourceTrack.albumName,
   });
   if (cached)
     return fillMissingServices(cached, [
