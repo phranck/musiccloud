@@ -2,7 +2,7 @@
 
 ## What this is
 
-A backend subsystem that proactively grows the canonical entity database by ticking a per-minute cron job, fetching candidate tracks from registered sources (Deezer Charts, Last.fm Tag Tops, Apple Music Charts), and running each candidate through the existing resolver pipeline. Goal: cross-service ID density (`*_external_ids`, MusicBrainz canonicalisation, preview URLs) keeps growing independently of user load.
+A backend subsystem that proactively grows the canonical entity database by ticking a per-minute cron job, fetching candidate tracks from registered sources (Deezer Charts, Deezer Genre Tracks, Apple Music Charts), and running each candidate through the existing resolver pipeline. Goal: cross-service ID density (`*_external_ids`, MusicBrainz canonicalisation, preview URLs) keeps growing independently of user load.
 
 The user-facing resolve path is reactive. It only writes to the database when someone pastes a link or types a search. The crawler is the active counterpart, and the dashboard controls it at runtime.
 
@@ -10,14 +10,14 @@ The user-facing resolve path is reactive. It only writes to the database when so
 
 ```text
 services/crawler/
-├── types.ts                       # Candidate union + CrawlerSource contract
+├── types.ts                       # URL candidate + CrawlerSource contract
 ├── registry.ts                    # static SOURCES array (build-time literal)
 ├── dedupe.ts                      # repo.findTrackByUrl / findTrackByIsrc wrapper
 ├── ingest.ts                      # wraps services/persist-resolution.ts
 ├── heartbeat.ts                   # tick orchestration
 └── sources/
     ├── deezer-charts.ts           # URL candidates from configured charts
-    ├── lastfm-tags.ts              # search candidates from configured tags
+    ├── genre-tags.ts              # URL candidates from configured tags
     └── apple-music-charts.ts       # URL candidates from one Apple storefront chart
 
 scripts/crawler-heartbeat.ts       # cron entry point (bundled via tsup)
@@ -77,8 +77,7 @@ export const fooSource: CrawlerSource = {
     // ... call upstream API
     return {
       candidates: [
-        { kind: "url", url: "...", isrc: "..." },     // OR
-        { kind: "search", title: "...", artist: "..." },
+        { kind: "url", url: "...", isrc: "..." },
       ],
       skipped: 0,                         // malformed or duplicate upstream rows
       nextCursor: null,                  // opaque; passed back next tick
@@ -87,10 +86,7 @@ export const fooSource: CrawlerSource = {
 };
 ```
 
-Two candidate shapes:
-
-- `kind: "url"` is what Deezer and Apple Music emit. It goes through `resolveUrl` and is deduplicated beforehand by URL and, where present, by ISRC.
-- `kind: "search"` is what Last.fm emits. It goes through `resolveTextSearchWithDisambiguation`. It cannot be deduplicated beforehand because it has no stable ID, so the resolver cache absorbs duplicates one layer down.
+All sources emit URL candidates with an optional ISRC. The crawler checks the URL and any supplied ISRC before calling `resolveUrl`.
 
 `parseConfig` is deliberately source-owned rather than a generic admin JSON schema: each source controls its defaults, accepted keys, normalization, and bounds. `assertAvailable` checks only runtime prerequisites and may await a local credential preflight. The shared execution gate is used by admin enablement, `run-now`, and the heartbeat, so no path can start a source with invalid configuration or missing prerequisites. Sources must throw safe configuration errors from those methods. They are returned as canonical `MC-REQ-0001` responses by admin routes and become normal failed runs in the heartbeat, with no credential names or values in run notes or logs.
 
@@ -106,7 +102,7 @@ Two candidate shapes:
 
 The source requests the genres serially with a 250 ms gap. Every request uses the common 5-second timeout and SSRF-protected outbound fetch helper. A genre that Deezer has no chart for answers "no data" and is skipped. Any other HTTP error, timeout, unreadable body, or Deezer error body fails the complete fetch, and that includes the quota error Deezer sends with HTTP 200. The candidates already collected in a failed run are not ingested.
 
-### Last.fm Tag Tops configuration
+### Deezer Genre Tracks configuration
 
 `lastfm-tags` is seeded as disabled with a `360`-minute interval and this configuration:
 
@@ -116,9 +112,9 @@ The source requests the genres serially with a 250 ms gap. Every request uses th
 
 `tags` may contain 1 through 20 unique values when the source is enabled or run. Values are trimmed, whitespace-normalized, lower-cased, non-empty, and at most 100 characters. `limit` is an integer from 1 through 100 and applies to every tag. The empty default remains valid only while the source is disabled, so a fresh deployment cannot accidentally start discovery.
 
-Execution also requires `LASTFM_API_KEY` in the backend runtime. Missing credentials produce the same safe configuration response or failed-run note; they never expose the credential name or value in public API responses or logs. The source requests tags serially with a 250 ms gap, which keeps its maximum configured twenty-tag run to roughly four upstream requests per second. Every request uses the common 5-second timeout and SSRF-protected outbound fetch helper.
+The source retains the `lastfm-tags` identifier for existing schedules and run history. It uses the public Deezer genre directory and the same recording lookup as commercial discovery. Categories resolve to chart tracks. For other terms, the crawler looks for a public playlist with a matching normalized title. Playlist contents are user-curated and may vary.
 
-`tag.getTopTracks` rows with no usable artist/title are counted as skipped. The source normalizes and deduplicates artist/title pairs across all tags in a single run before they reach the shared resolver ingest path. A tag Last.fm does not know (its error 6) counts as a tag without tracks. Any HTTP, timeout or JSON failure, and any other Last.fm error such as the rate limit, fails the complete fetch rather than silently treating a partial source response as success.
+The source requests tags serially with a 250 ms gap. Each request uses the common five-second timeout and outbound address checks. Rows without a valid track ID and repeated IDs count as skipped. Distinct IDs with identical artist and title keep their own Deezer URLs. The admin API displays the registry name without updating existing schedules. An unknown tag yields no candidates. A provider refusal or transport failure fails the fetch before ingestion.
 
 ### Apple Music Charts configuration
 
@@ -274,9 +270,9 @@ curl -X PATCH \
 
 The next tick reads the new config from `crawl_state.config`.
 
-### Configure and enable Last.fm Tag Tops
+### Configure and enable Deezer Genre Tracks
 
-Set tags and enable the source in one request after `LASTFM_API_KEY` is available to the backend runtime:
+Set tags and enable the source in one request. No API key is required.
 
 ```bash
 curl -X PATCH \
@@ -286,7 +282,7 @@ curl -X PATCH \
   https://api.musiccloud.io/api/admin/crawler/sources/lastfm-tags
 ```
 
-The API normalizes the stored tag values. A missing tag, duplicate tag, out-of-range limit, or unavailable runtime prerequisite returns `400` with a canonical `MC-REQ-0001` response and `errorId`; it does not schedule a run or change existing source state.
+The API normalizes the stored tag values. A missing tag, duplicate tag or out-of-range limit returns `400` with a canonical `MC-REQ-0001` response and `errorId`; it does not schedule a run or change existing source state.
 
 ### Configure and enable Apple Music Charts
 

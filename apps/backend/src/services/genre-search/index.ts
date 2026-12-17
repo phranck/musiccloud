@@ -1,29 +1,4 @@
-/**
- * @file Public entry point for the genre-search feature.
- *
- * Ties the parser and the Last.fm genre-search adapter together.
- * Called from `POST /api/v1/resolve` whenever the incoming query
- * starts with `genre:`.
- *
- * ## Data source: Last.fm tags
- *
- * Last.fm's community-curated tag system provides thousands of genres
- * and subgenres (trance, bebop, shoegaze, krautrock, ...) far beyond
- * the ~22 top-level genres offered by Spotify, Apple Music, or Deezer.
- * No fallback chain — Last.fm is the sole genre-search backend.
- *
- * ## Error surface
- *
- * Two typed errors bubble out so the route handler can map them to
- * precise HTTP status codes:
- *
- *   - `GenreQueryParseError` → 400 (bad syntax)
- *   - `NoGenreSearchAdapterError` → 503 (LASTFM_API_KEY missing)
- *
- * Last.fm tags are free-form — any string is accepted. If a tag has
- * no results, the response simply comes back with empty lists rather
- * than an error.
- */
+/** ListenBrainz genre discovery with Deezer destinations. */
 import type {
   GenreAlbumCandidate,
   GenreArtistCandidate,
@@ -34,9 +9,8 @@ import type {
   NormalizedArtist,
   NormalizedTrack,
 } from "../types.js";
-import { getGenreBrowseGrid } from "./browse-grid.js";
-import { isLastfmAvailable } from "./lastfm-api.js";
-import { lastfmSearchByGenre } from "./lastfm-search.js";
+import { searchByGenre } from "./brainz.js";
+import { getGenreBrowseGrid } from "./genre-directory.js";
 import { GENRE_QUERY_PREFIX_PATTERN, parseGenreQuery } from "./parser.js";
 import { buildGenreSearchEnvelope } from "./search-envelope.js";
 
@@ -54,13 +28,6 @@ const GENRE_BROWSE_QUERY_PATTERN = new RegExp(
   GENRE_QUERY_PREFIX_PATTERN.flags,
 );
 
-export class NoGenreSearchAdapterError extends Error {
-  constructor() {
-    super("Genre search unavailable (LASTFM_API_KEY not configured)");
-    this.name = "NoGenreSearchAdapterError";
-  }
-}
-
 /**
  * Check whether the query is a genre-browse request (`genre:?`).
  * Must be called before `runGenreSearch` to intercept the special case.
@@ -74,12 +41,9 @@ export function isGenreBrowseQuery(query: string): boolean {
 }
 
 /**
- * Return the genre browse grid (popular tags with thumbnails).
- *
- * @throws {NoGenreSearchAdapterError} when LASTFM_API_KEY is missing
+ * Return the genre browse grid (stored genres with their unique illustrations).
  */
 export async function runGenreBrowse(): Promise<GenreBrowseResponse> {
-  if (!isLastfmAvailable()) throw new NoGenreSearchAdapterError();
   const genres = await getGenreBrowseGrid();
   return { status: "genre-browse", genres };
 }
@@ -89,18 +53,13 @@ export async function runGenreBrowse(): Promise<GenreBrowseResponse> {
  * response variant built by {@link buildGenreSearchEnvelope}.
  *
  * @param queryString - The raw `genre: ...` query.
- * @returns The `genre-search` response with the Last.fm candidates of every requested column.
+ * @returns The `genre-search` response with the Deezer candidates of every requested column.
  * @throws {GenreQueryParseError} on syntactic errors
- * @throws {NoGenreSearchAdapterError} when LASTFM_API_KEY is missing
  */
 export async function runGenreSearch(queryString: string): Promise<GenreSearchResponse> {
   const parsed = parseGenreQuery(queryString);
 
-  if (!isLastfmAvailable()) {
-    throw new NoGenreSearchAdapterError();
-  }
-
-  const raw = await lastfmSearchByGenre({
+  const raw = await searchByGenre({
     genres: parsed.genres,
     vibe: parsed.vibe,
     tracks: parsed.tracks ?? 0,
@@ -108,7 +67,7 @@ export async function runGenreSearch(queryString: string): Promise<GenreSearchRe
     artists: parsed.artists ?? 0,
   });
 
-  // The Last.fm search was asked for each column's count, so its lists map as they are.
+  // The genre search was asked for each column's count, so its lists map as they are.
   return buildGenreSearchEnvelope(parsed, {
     tracks: () => raw.tracks.map(toTrackCandidate),
     albums: () => raw.albums.map(toAlbumCandidate),

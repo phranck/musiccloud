@@ -12,7 +12,7 @@ const ensureArtwork = vi.fn();
 
 /** Stands in for the browse grid's cover cache; answers `null` unless a test sets a cover. */
 const getCachedGenreCoverUrl = vi.fn();
-/** Stands in for the Last.fm cover lookup; answers `null` unless a test sets a cover. */
+/** Stands in for the Deezer cover lookup; answers `null` unless a test sets a cover. */
 const getGenreCoverUrl = vi.fn();
 /** Stands in for the Jamendo cover lookup; answers `null` unless a test sets a cover. */
 const getCcGenreCoverUrl = vi.fn();
@@ -25,9 +25,7 @@ vi.mock("../services/genre-artwork/index.js", async () => ({
   getCachedArtwork,
 }));
 
-vi.mock("../services/genre-search/browse-grid.js", () => ({ getCachedGenreCoverUrl }));
-
-vi.mock("../services/genre-search/lastfm-api.js", () => ({ getGenreCoverUrl }));
+vi.mock("../services/genre-search/browse-grid.js", () => ({ getCachedGenreCoverUrl, getGenreCoverUrl }));
 
 vi.mock("../services/cc/jamendo/client.js", () => ({ getCcGenreCoverUrl, getCcGenres }));
 
@@ -62,10 +60,10 @@ const NO_STORE = "no-store";
 const JPEG_CONTENT_TYPE = "image/jpeg";
 
 /** A cover URL the browse grid captured. */
-const GRID_COVER_URL = "https://lastfm.example/grid-cover.jpg";
+const GRID_COVER_URL = "https://deezer.example/grid-cover.jpg";
 
-/** A cover URL a fresh Last.fm lookup returns. */
-const LASTFM_COVER_URL = "https://lastfm.example/fresh-cover.jpg";
+/** A cover URL a fresh Deezer lookup returns. */
+const DEEZER_COVER_URL = "https://deezer.example/fresh-cover.jpg";
 
 /** A cover URL the Jamendo lookup returns. */
 const JAMENDO_COVER_URL = "https://jamendo.example/cover.jpg";
@@ -187,7 +185,7 @@ describe("GET /api/v1/genre-artwork/:genreKey on a cache miss", () => {
     ensureArtwork.mockResolvedValue({ jpeg: GENERATED_JPEG, accentColor: "#000000", isFallback: false });
   });
 
-  it("generates from the cover the browse grid captured, without a fresh Last.fm lookup", async () => {
+  it("generates from the cover the browse grid captured, without a fresh Deezer lookup", async () => {
     getCachedGenreCoverUrl.mockReturnValue(GRID_COVER_URL);
     const app = await buildApp();
 
@@ -198,14 +196,14 @@ describe("GET /api/v1/genre-artwork/:genreKey on a cache miss", () => {
     expect(ensureArtwork).toHaveBeenCalledWith("drum & bass", GRID_COVER_URL, "Drum & Bass");
   });
 
-  it("looks the cover up on Last.fm when the browse grid has none", async () => {
-    getGenreCoverUrl.mockResolvedValue(LASTFM_COVER_URL);
+  it("looks the cover up on Deezer when the browse grid has none", async () => {
+    getGenreCoverUrl.mockResolvedValue(DEEZER_COVER_URL);
     const app = await buildApp();
 
     await app.inject({ method: "GET", url: "/api/v1/genre-artwork/rock" });
 
     expect(getGenreCoverUrl).toHaveBeenCalledWith("rock");
-    expect(ensureArtwork).toHaveBeenCalledWith("rock", LASTFM_COVER_URL, "Rock");
+    expect(ensureArtwork).toHaveBeenCalledWith("rock", DEEZER_COVER_URL, "Rock");
     expect(getCcGenreCoverUrl).not.toHaveBeenCalled();
   });
 });

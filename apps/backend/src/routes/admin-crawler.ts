@@ -34,7 +34,7 @@ import { CrawlerSourceConfigurationError, validateCrawlerSourceExecution } from 
 function rowToSourceInfo(row: CrawlStateRecord): CrawlerSourceInfo {
   return {
     source: row.source,
-    displayName: row.displayName,
+    displayName: getCrawlerSource(row.source)?.displayName ?? row.displayName,
     enabled: row.enabled,
     intervalMinutes: row.intervalMinutes,
     nextRunAt: row.nextRunAt.toISOString(),

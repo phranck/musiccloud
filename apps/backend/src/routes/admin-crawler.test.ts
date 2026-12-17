@@ -51,7 +51,6 @@ vi.mock("../db/index.js", () => ({
 
 import { buildApp } from "../server.js";
 
-const originalApiKey = process.env.LASTFM_API_KEY;
 const originalAppleMusicEnvironment = {
   token: process.env.APPLE_MUSIC_TOKEN,
   keyId: process.env.APPLE_MUSIC_KEY_ID,
@@ -77,8 +76,6 @@ beforeAll(async () => {
 
 afterAll(async () => {
   await app.close();
-  if (originalApiKey === undefined) delete process.env.LASTFM_API_KEY;
-  else process.env.LASTFM_API_KEY = originalApiKey;
   if (originalAppleMusicEnvironment.token === undefined) delete process.env.APPLE_MUSIC_TOKEN;
   else process.env.APPLE_MUSIC_TOKEN = originalAppleMusicEnvironment.token;
   if (originalAppleMusicEnvironment.keyId === undefined) delete process.env.APPLE_MUSIC_KEY_ID;
@@ -91,7 +88,6 @@ afterAll(async () => {
 
 beforeEach(() => {
   crawlState.clear();
-  delete process.env.LASTFM_API_KEY;
   delete process.env.APPLE_MUSIC_TOKEN;
   delete process.env.APPLE_MUSIC_KEY_ID;
   delete process.env.APPLE_MUSIC_TEAM_ID;
@@ -116,7 +112,27 @@ beforeEach(() => {
 });
 
 describe("GET /api/admin/crawler/sources", () => {
-  it("seeds and returns the disabled Last.fm Tag Tops source with exact defaults", async () => {
+  it("shows current registry names without rewriting existing schedules", async () => {
+    await listSources();
+    const row = crawlState.get("lastfm-tags")!;
+    row.displayName = "Last.fm Tag Tops";
+    row.intervalMinutes = 90;
+    const response = await app.inject({
+      method: "GET",
+      url: "/api/admin/crawler/sources",
+      headers: { authorization: `Bearer ${adminToken}` },
+    });
+    expect(response.json()).toContainEqual(
+      expect.objectContaining({
+        source: "lastfm-tags",
+        displayName: "Deezer Genre Tracks",
+        intervalMinutes: 90,
+      }),
+    );
+    expect(row.displayName).toBe("Last.fm Tag Tops");
+    expect(updateCrawlStateMock).not.toHaveBeenCalled();
+  });
+  it("seeds and returns the disabled Deezer Genre Tracks source with exact defaults", async () => {
     const response = await app.inject({
       method: "GET",
       url: "/api/admin/crawler/sources",
@@ -128,7 +144,7 @@ describe("GET /api/admin/crawler/sources", () => {
       expect.arrayContaining([
         expect.objectContaining({
           source: "lastfm-tags",
-          displayName: "Last.fm Tag Tops",
+          displayName: "Deezer Genre Tracks",
           enabled: false,
           intervalMinutes: 360,
           config: { tags: [], limit: 50 },
@@ -214,7 +230,7 @@ describe("PATCH /api/admin/crawler/sources/:id", () => {
     });
   });
 
-  it("rejects malformed Last.fm configuration with a canonical safe error before persisting", async () => {
+  it("rejects malformed Deezer configuration with a canonical safe error before persisting", async () => {
     await listSources();
 
     const response = await app.inject({
@@ -248,7 +264,6 @@ describe("PATCH /api/admin/crawler/sources/:id", () => {
 
   it("normalizes a valid configuration before enabling the source", async () => {
     await listSources();
-    process.env.LASTFM_API_KEY = "test-key";
 
     const response = await app.inject({
       method: "PATCH",
@@ -286,11 +301,11 @@ describe("POST /api/admin/crawler/sources/:id/run-now", () => {
     expect(updateCrawlStateMock).toHaveBeenCalledWith("apple-music-charts", { nextRunAt: expect.any(Date) });
   });
 
-  it("rejects a Last.fm source that cannot execute before changing its schedule", async () => {
+  it("rejects a Deezer source that cannot execute before changing its schedule", async () => {
     await listSources();
     const current = crawlState.get("lastfm-tags");
-    if (!current) throw new Error("Last.fm source was not seeded");
-    crawlState.set("lastfm-tags", { ...current, config: { tags: ["rock"], limit: 50 } });
+    if (!current) throw new Error("Deezer source was not seeded");
+    crawlState.set("lastfm-tags", { ...current, config: { tags: [], limit: 50 } });
 
     const response = await app.inject({
       method: "POST",
@@ -304,11 +319,10 @@ describe("POST /api/admin/crawler/sources/:id/run-now", () => {
     expect(updateCrawlStateMock).not.toHaveBeenCalled();
   });
 
-  it("schedules an executable Last.fm source immediately", async () => {
+  it("schedules an executable Deezer source immediately", async () => {
     await listSources();
-    process.env.LASTFM_API_KEY = "test-key";
     const current = crawlState.get("lastfm-tags");
-    if (!current) throw new Error("Last.fm source was not seeded");
+    if (!current) throw new Error("Deezer source was not seeded");
     crawlState.set("lastfm-tags", { ...current, config: { tags: ["rock"], limit: 50 } });
 
     const response = await app.inject({

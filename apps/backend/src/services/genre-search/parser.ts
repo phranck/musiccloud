@@ -27,9 +27,7 @@
  * - Unknown keys, duplicate keys, missing values, and malformed numbers are
  *   hard errors. The parser never ignores input silently.
  *
- * The parser does **not** know which genres exist. Last.fm tags are
- * free-form, so every name goes on to the Last.fm search in `lastfm.ts`. The
- * parser only enforces syntax.
+ * The parser only enforces syntax. The provider handles free-form genre names.
  */
 
 /** Final shape consumed by the genre-search orchestrator. */
@@ -105,7 +103,7 @@ const VALID_VIBES = ["hot", "mixed"] as const;
 type ValidVibe = (typeof VALID_VIBES)[number];
 
 const DEFAULT_COUNT = 10;
-/** The most items of one type (`tracks`, `albums`, `artists`) a query may ask for. The Last.fm search sizes its pool from it. */
+/** The most items of one type (`tracks`, `albums`, `artists`) a query may ask for. The commercial search sizes its pool from it. */
 export const MAX_PER_TYPE = 50;
 
 function isValidKey(value: string): value is ValidKey {

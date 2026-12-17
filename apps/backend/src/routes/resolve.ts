@@ -41,10 +41,11 @@ import type { ResolveDisambiguationResponse, ResolveRequest } from "@musiccloud/
 import { ENDPOINTS } from "@musiccloud/shared";
 import type { FastifyInstance, FastifyReply } from "fastify";
 import { STRUCTURED_SEARCH_OPENAPI_SECTION, STRUCTURED_SEARCH_POST_OPENAPI_NOTE } from "../docs/resolve-openapi.js";
+import { setApiFailureDiagnostic } from "../lib/infra/api-error-handler.js";
 import { createApiErrorResponse, sendResolveError } from "../lib/infra/api-errors.js";
-import { log } from "../lib/infra/logger.js";
 import { sendRateLimitError } from "../lib/infra/rate-limit-response.js";
 import { siteResolveRateLimiter } from "../lib/infra/rate-limiter.js";
+import { UpstreamUnavailableError } from "../lib/infra/upstream-unavailable.js";
 import { isUrl } from "../lib/platform/url.js";
 import { ResolveError } from "../lib/resolve/errors.js";
 import { shortUrlOrigin } from "../lib/server/allowed-origin.js";
@@ -53,7 +54,6 @@ import {
   GenreQueryParseError,
   isGenreBrowseQuery,
   isGenreSearchQuery,
-  NoGenreSearchAdapterError,
   runGenreBrowse,
   runGenreSearch,
 } from "../services/genre-search/index.js";
@@ -223,34 +223,23 @@ export async function respondToResolveRequest(
     // response variant, does not persist anything (discovery is
     // non-committal — the follow-up resolve happens when the user
     // clicks a result).
-    if (query && isGenreBrowseQuery(query)) {
-      try {
-        const browseResponse = await runGenreBrowse();
-        return reply.send(browseResponse);
-      } catch (err) {
-        if (err instanceof NoGenreSearchAdapterError) {
-          return reply.status(503).send(createApiErrorResponse("SERVICE_DOWN", { overrideMessage: err.message }));
-        }
-        throw err;
-      }
-    }
-
     if (query && isGenreSearchQuery(query)) {
+      const browse = isGenreBrowseQuery(query);
       try {
-        const genreResponse = await runGenreSearch(query);
-        return reply.send(genreResponse);
-      } catch (err) {
-        if (err instanceof GenreQueryParseError) {
-          return reply.status(400).send(createApiErrorResponse("INVALID_URL", { overrideMessage: err.message }));
-        }
-        if (err instanceof NoGenreSearchAdapterError) {
-          return reply.status(503).send(createApiErrorResponse("SERVICE_DOWN", { overrideMessage: err.message }));
-        }
-        log.error("GenreSearch", err instanceof Error ? err.message : "Unknown error");
-        if (process.env.NODE_ENV !== "production" && err instanceof Error) {
-          log.error("GenreSearch", "Stack:", err.stack);
-        }
-        return reply.status(503).send(createApiErrorResponse("SERVICE_DOWN"));
+        const result = browse ? await runGenreBrowse() : await runGenreSearch(query);
+        return reply.send(result);
+      } catch (error) {
+        if (error instanceof GenreQueryParseError)
+          return reply.status(400).send(createApiErrorResponse("INVALID_URL", { overrideMessage: error.message }));
+        if (!(error instanceof UpstreamUnavailableError)) throw error;
+        setApiFailureDiagnostic(reply.request, {
+          operation: browse ? "genre_browse" : "genre_search",
+          provider: error.source,
+          cause: error.name,
+          outcome: "service_unavailable",
+        });
+        const body = createApiErrorResponse("SERVICE_DOWN");
+        return reply.status(503).send(body);
       }
     }
 

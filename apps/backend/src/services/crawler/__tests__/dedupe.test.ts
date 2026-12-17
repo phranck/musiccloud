@@ -65,13 +65,3 @@ describe("isAlreadyIngested: URL candidates", () => {
     expect(mockRepo.findTrackByIsrc).not.toHaveBeenCalled();
   });
 });
-
-describe("isAlreadyIngested: search candidates", () => {
-  it("always returns false (resolver-cache absorbs duplicates one layer down)", async () => {
-    const result = await isAlreadyIngested({ kind: "search", title: "Bohemian Rhapsody", artist: "Queen" });
-
-    expect(result).toBe(false);
-    expect(mockRepo.findTrackByUrl).not.toHaveBeenCalled();
-    expect(mockRepo.findTrackByIsrc).not.toHaveBeenCalled();
-  });
-});

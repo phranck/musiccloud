@@ -2,27 +2,21 @@
  * @file Crawler-source contract.
  *
  * A crawler source is anything that can produce a list of track candidates
- * on demand: Deezer charts, Last.fm tag tops, Apple Music charts. Each
+ * on demand: Deezer charts, genre tracks, Apple Music charts. Each
  * source is registered in `services/crawler/registry.ts` (build-time
  * static array, not runtime registration) and ticked by the heartbeat
  * when its `crawl_state.next_run_at` falls due.
- *
- * `Candidate` is the union of the two ingest shapes the resolver supports:
- * URL-based (Deezer, Apple Music — both expose ISRC alongside the URL) and
- * search-based (Last.fm — `tag.getTopTracks` returns title + artist with
- * neither ISRC nor MBID, so the resolver does the cross-service identity
- * work from the strings).
  */
 
-export type Candidate = { kind: "url"; url: string; isrc?: string } | { kind: "search"; title: string; artist: string };
+export type Candidate = { kind: "url"; url: string; isrc?: string };
 
 export interface CrawlerSourceFetchResult {
   candidates: Candidate[];
-  /** Source-level drops such as malformed upstream rows or duplicate search
+  /** Source-level drops such as malformed upstream rows or duplicate URL
    * candidates. The heartbeat includes these in the run's skipped counter. */
   skipped?: number;
   /** Opaque per-source pagination state. `null` for sources that always
-   *  refetch the full chart (Deezer, Last.fm, Apple Music in this MVP). */
+   *  refetch the full chart (Deezer and Apple Music). */
   nextCursor: unknown | null;
 }
 

@@ -4,7 +4,9 @@
  * an artist has no real picture, and that must be treated as "no image".
  */
 
-import { searchDeezerArtist } from "./artist-search.js";
+import { log } from "../../../lib/infra/logger.js";
+import { MATCH_MIN_CONFIDENCE } from "../../constants.js";
+import { rankDeezerArtistSearch } from "./artist-search.js";
 
 /** The silhouette's image hash, which is the MD5 of the empty string. */
 const EMPTY_MD5_MARKER = "d41d8cd98f00b204e9800998ecf8427e";
@@ -57,9 +59,32 @@ export function pickDeezerArtistImage(hit: {
  * @returns The best search hit's real picture, or `null` when there is none or the lookup failed.
  */
 export async function fetchDeezerArtistImage(name: string): Promise<string | null> {
-  // The image cache falls back to Spotify and stores only what it found, so
-  // a failed Deezer lookup is treated like a missing image here.
-  const hit = await searchDeezerArtist(name).catch(() => null);
-  if (!hit) return null;
-  return pickDeezerArtistImage(hit);
+  try {
+    const best = await rankDeezerArtistSearch(name);
+    const hit = best && best.confidence >= MATCH_MIN_CONFIDENCE ? best.item : null;
+    const image = hit ? pickDeezerArtistImage(hit) : null;
+    if (!image)
+      log.debug("ImageCache", {
+        operation: "deezer_artist_image",
+        outcome: !best
+          ? "no_match"
+          : !hit
+            ? "name_mismatch"
+            : [hit.picture_xl, hit.picture_big, hit.picture_medium].some(Boolean)
+              ? "placeholder"
+              : "no_picture",
+      });
+    return image;
+  } catch (error) {
+    log.deviation(
+      {
+        component: "ImageCache",
+        errorCode: "MC-API-0001",
+        operation: "deezer_artist_image",
+        outcome: "spotify_lookup",
+      },
+      error instanceof Error ? error.name : "provider_error",
+    );
+    return null;
+  }
 }

@@ -1,7 +1,7 @@
 /**
  * @file The `genre-search` response envelope both genre searches answer with.
  *
- * The commercial search (`genre-search/index.ts`, Last.fm) and the Creative
+ * The commercial search (`genre-search/index.ts`, Deezer) and the Creative
  * Commons search (`cc/cc-genre.ts`, Jamendo) parse the same query with
  * `parseGenreQuery` and answer with the same envelope: the status, the echoed
  * query, three result columns and the parser warnings. They differ only in the

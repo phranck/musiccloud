@@ -27,7 +27,7 @@ vi.mock("pg", () => ({ default: { Pool: FakePool }, Pool: FakePool }));
 vi.mock("./config.js", () => ({ loadDatabaseConfig: () => ({ url: "postgres://runtime-test" }) }));
 
 import { getArtwork } from "../services/genre-artwork/repository.js";
-import { getAlbumImages } from "../services/image-cache.js";
+import { cacheArtistImage } from "../services/image-cache.js";
 import { getSetting } from "../services/site-settings.js";
 import { readPluginStatesFromDb } from "./plugin-repository.js";
 import { closeDatabasePool, createDatabasePool, DATABASE_STATEMENT_TIMEOUT_MS, getDatabasePool } from "./pool.js";
@@ -64,7 +64,7 @@ describe("createDatabasePool", () => {
 describe("getDatabasePool", () => {
   it("serves plugin states, image cache, site settings and genre artwork from one pool", async () => {
     await readPluginStatesFromDb();
-    await getAlbumImages([{ artist: "Slowdive", title: "Souvlaki" }]);
+    await cacheArtistImage("Slowdive", "https://example.test/artist", "deezer");
     await getSetting("tracking_enabled");
     await getArtwork("shoegaze");
 
