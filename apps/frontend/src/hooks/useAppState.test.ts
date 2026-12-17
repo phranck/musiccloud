@@ -1,6 +1,7 @@
 import { act, renderHook, waitFor } from "@testing-library/react";
 import { afterEach, describe, expect, it, vi } from "vitest";
 import { useAppState } from "@/hooks/useAppState";
+import { ResolveMode } from "@/lib/types/app";
 import type { DisambiguationCandidate } from "@/lib/types/disambiguation";
 
 const CANDIDATE: DisambiguationCandidate = {
@@ -220,5 +221,48 @@ describe("useAppState in-flight requests", () => {
     expect(fetchMock.mock.calls[0]?.[1]?.signal?.aborted).toBe(true);
     expect(result.current.state.type).toBe(stateAfterLeaving);
     expect(result.current.state.type).not.toBe("error");
+  });
+});
+
+describe("genre selections after a share search mode change", () => {
+  it.each([
+    [ResolveMode.Commercial, ResolveMode.Cc],
+    [ResolveMode.Cc, ResolveMode.Commercial],
+  ] as const)("keeps %s results in their own catalog after switching to %s", async (initial, next) => {
+    const cc = initial === ResolveMode.Cc;
+    const endpoint = cc ? "/api/cc/resolve" : "/api/resolve";
+    const requests: unknown[] = [];
+    vi.stubGlobal(
+      "fetch",
+      vi.fn(async (url: string, init?: RequestInit) => {
+        if (url.startsWith("/api/artist-info")) return jsonResponse({ artistName: "Massive Attack" });
+        requests.push([url, JSON.parse(String(init?.body))]);
+        if (requests.length === 1) return jsonResponse({ status: "genre-search", results: {} });
+        return jsonResponse(
+          cc
+            ? {
+                type: "cc-track",
+                shortUrl: "https://musiccloud.io/cc1",
+                track: { jamendoId: "1", jamendoArtistId: "2", title: "Test", artistName: "Artist", streamUrl: "" },
+              }
+            : TRACK_RESPONSE,
+        );
+      }),
+    );
+    const { result, rerender } = renderHook((mode: ResolveMode) => useAppState(mode), { initialProps: initial });
+    await act(() => result.current.handleSubmit("genre: jazz"));
+    await act(() =>
+      result.current.handleSelectGenreResult("https://www.deezer.com/track/1", cc ? "jamendo:1" : "deezer:1"),
+    );
+    expect(result.current.canGoBack).toBe(true);
+    rerender(next);
+    act(() => result.current.handleBack());
+    expect(result.current.state.type).toBe("genre-search");
+    const webUrl = "https://www.deezer.com/track/2";
+    await act(() => result.current.handleSelectGenreResult(webUrl, cc ? "jamendo:2" : "deezer:2"));
+    expect(requests.at(-1)).toEqual([endpoint, cc ? { selectedCandidate: "jamendo:2" } : { query: webUrl }]);
+    expect(result.current.state.type).toBe(cc ? "cc-result" : "result");
+    await act(() => result.current.handleSubmit("new search"));
+    expect(requests.at(-1)).toEqual([cc ? "/api/resolve" : "/api/cc/resolve", { query: "new search" }]);
   });
 });

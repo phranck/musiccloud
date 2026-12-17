@@ -12,6 +12,7 @@ import { ResolveModeSwitcher } from "@/components/landing/ResolveModeSwitcher";
 import { ShareResult } from "@/components/landing/ShareResult";
 import { ShareResultPlaceholder } from "@/components/landing/ShareResultPlaceholder";
 import { AppFooter } from "@/components/layout/AppFooter";
+import { ShareSearchHeader } from "@/components/share/ShareSearchHeader";
 import { ErrorBoundary } from "@/components/ui/ErrorBoundary";
 import { DialogProvider } from "@/context/DialogContext";
 import { discoveryCopy } from "@/copy/discovery";
@@ -136,8 +137,22 @@ function LandingPageInner({
   // `?genre=<name>`; this runs that search on mount.
   useGenreSearchParam(handleSubmit, setInputValue);
 
+  // Wait for the persisted mode before consuming a direct share search. Keep
+  // Astro's navigation fields intact and remove the query before any fetch.
+  useEffect(() => {
+    if (mode !== getResolveMode() || window.location.pathname !== "/") return;
+    const { shareSearch, ...navigation } = window.history.state ?? {};
+    if (typeof shareSearch !== "string" || !shareSearch.trim()) return;
+    window.history.replaceState(navigation, "");
+    setInputValue(shareSearch);
+    void handleSubmit(shareSearch);
+  }, [mode, handleSubmit]);
+
   // Memoized so a stable element identity reaches HeroInput's `leadingControl`.
-  const heroLeadingControl = useMemo(() => (showCompact ? undefined : <ResolveModeSwitcher />), [showCompact]);
+  const heroLeadingControl = useMemo(
+    () => (showCompact ? undefined : <ResolveModeSwitcher mode={mode} />),
+    [showCompact, mode],
+  );
 
   const christmas = useChristmasHero(showCompact);
 
@@ -205,12 +220,19 @@ function LandingPageInner({
   }, [state.type]);
 
   const { activeShareView, activeShareConfig, activeArtistName } = buildActiveShareSelection(resolved, active);
+  const header = (
+    <ShareSearchHeader
+      initialMode={isCcResultView ? ResolveMode.Cc : ResolveMode.Commercial}
+      onLogoClick={handleShareLogoClick}
+      search={{ value: inputValue, onChange: setInputValue, onSubmit: handleSubmit }}
+    />
+  );
   const isSharePageView = !!(activeShareConfig && active && !discExitPending);
 
   return (
     <>
       <LandingPageErrorAlert message={errorMessage} onDismiss={handleClear} />
-      {christmas.isSeason && <ChristmasSky />}
+      {christmas.isSeason && !isSharePageView && !isCcResultView && <ChristmasSky />}
 
       <div
         className={cn(
@@ -229,7 +251,7 @@ function LandingPageInner({
           {ccActive ? (
             <CcShareResult
               ccActive={ccActive}
-              handleShareLogoClick={handleShareLogoClick}
+              header={header}
               resultsPanelRef={resultsPanelRef}
               canGoBack={canGoBack}
               handleBack={handleBack}
@@ -243,7 +265,7 @@ function LandingPageInner({
               canGoBack={canGoBack}
               handleBack={handleBack}
               onClearSlideOutComplete={handleClearSlideOutComplete}
-              handleShareLogoClick={handleShareLogoClick}
+              header={header}
               isClearing={isClearing}
               resultsPanelRef={resultsPanelRef}
             />

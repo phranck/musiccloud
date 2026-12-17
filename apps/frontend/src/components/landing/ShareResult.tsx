@@ -1,4 +1,4 @@
-import { lazy, type MouseEvent, type RefObject } from "react";
+import { lazy, type ReactNode, type RefObject } from "react";
 import { ShareResultFrame } from "@/components/landing/ShareResultFrame";
 import { loadShareLayout } from "@/lib/preload/resultRuntime";
 import type { ShareArtistInfoContext } from "@/lib/share/share-view";
@@ -20,7 +20,7 @@ interface ShareResultProps {
    * staging — see `useSearchFieldReturn`.
    */
   onClearSlideOutComplete: () => void;
-  handleShareLogoClick: (event: MouseEvent<HTMLAnchorElement>) => void;
+  header: ReactNode;
   isClearing: boolean;
   resultsPanelRef: RefObject<HTMLDivElement | null>;
 }
@@ -38,7 +38,7 @@ interface ShareResultProps {
  * @param canGoBack - Whether a genre-search screen is on the navigation stack.
  * @param handleBack - Pops the navigation stack back to the genre-search results.
  * @param onClearSlideOutComplete - Slide-out completion callback for the frame.
- * @param handleShareLogoClick - Home-link handler (begins the clear/return flow).
+ * @param header - Logo and editable share search.
  * @param isClearing - Whether the clearing slide-out is running.
  * @param resultsPanelRef - Focus / slide-out target ref.
  */
@@ -50,14 +50,14 @@ export function ShareResult({
   canGoBack,
   handleBack,
   onClearSlideOutComplete,
-  handleShareLogoClick,
+  header,
   isClearing,
   resultsPanelRef,
 }: ShareResultProps) {
   return (
     <ShareResultFrame
       resultsPanelRef={resultsPanelRef}
-      handleShareLogoClick={handleShareLogoClick}
+      header={header}
       isClearing={isClearing}
       onClearSlideOutComplete={onClearSlideOutComplete}
     >

@@ -1,4 +1,4 @@
-import { lazy, type MouseEvent, type RefObject } from "react";
+import { lazy, type ReactNode, type RefObject } from "react";
 import { ShareResultFrame } from "@/components/landing/ShareResultFrame";
 import { discoveryCopy } from "@/copy/discovery";
 import { loadShareLayout } from "@/lib/preload/resultRuntime";
@@ -12,7 +12,7 @@ const ShareLayout = lazy(loadShareLayout);
 
 interface CcShareResultProps {
   ccActive: CcResult;
-  handleShareLogoClick: (event: MouseEvent<HTMLAnchorElement>) => void;
+  header: ReactNode;
   resultsPanelRef: RefObject<HTMLDivElement | null>;
   canGoBack: boolean;
   handleBack: () => void;
@@ -28,21 +28,15 @@ interface CcShareResultProps {
  * come for free.
  *
  * @param ccActive - The resolved CC entity from app state.
- * @param handleShareLogoClick - Home-link handler (begins the clear/return flow).
+ * @param header - Logo and editable share search.
  * @param resultsPanelRef - Focus target so keyboard users land on the result.
  * @param canGoBack - Whether a genre-search screen is on the navigation stack.
  * @param handleBack - Pops the navigation stack back to the genre-search results.
  */
-export function CcShareResult({
-  ccActive,
-  handleShareLogoClick,
-  resultsPanelRef,
-  canGoBack,
-  handleBack,
-}: CcShareResultProps) {
+export function CcShareResult({ ccActive, header, resultsPanelRef, canGoBack, handleBack }: CcShareResultProps) {
   const { config, artistName } = ccResultToShareProps(ccActive);
   return (
-    <ShareResultFrame resultsPanelRef={resultsPanelRef} handleShareLogoClick={handleShareLogoClick}>
+    <ShareResultFrame resultsPanelRef={resultsPanelRef} header={header}>
       <ShareLayout
         config={config}
         artistName={artistName}
