@@ -45,6 +45,8 @@ export interface VfdInfoDisplayProps {
   artist: string;
   /** Third-row detail text (e.g. album · explicit marker). */
   detailLine: string;
+  /** Original album without the explicit marker drawn after it. */
+  album?: string;
   /**
    * Right-pinned meta text on the first row (e.g. duration · year). When empty,
    * the title claims the full first row instead of sharing it with a meta section.
@@ -86,6 +88,7 @@ export function VfdInfoDisplay({
   title,
   artist,
   detailLine,
+  album,
   metaLine,
   statusLine,
   statusPulsing = false,
@@ -132,10 +135,11 @@ export function VfdInfoDisplay({
       lines={[
         {
           brightness: VfdBrightness.Bright,
+          selectableText: title,
           sections: metaLine ? [titleSection, metaSection] : [titleSection],
         },
-        { content: artist, brightness: VfdBrightness.Bright },
-        { content: detailLine, brightness: VfdBrightness.Bright },
+        { content: artist, selectableText: artist, brightness: VfdBrightness.Bright },
+        { content: detailLine, selectableText: album, brightness: VfdBrightness.Bright },
         {
           content: statusLine,
           brightness: VfdBrightness.Bright,

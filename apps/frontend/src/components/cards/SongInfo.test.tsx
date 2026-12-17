@@ -49,6 +49,23 @@ afterEach(() => {
 });
 
 describe("SongInfo media stage", () => {
+  it("exposes only the original metadata values to native selection and drops stale rows", () => {
+    const { container, rerender } = render(
+      <SongInfo
+        title="Schrei nach Liebe"
+        artist="Die Ärzte"
+        album="Bäst Of"
+        isExplicit
+        albumArtUrl=""
+        metaOverride="3:27"
+      />,
+    );
+    const values = () => Array.from(container.querySelectorAll("[data-vfd-row]"), (row) => row.textContent);
+    expect(values()).toEqual(["Schrei nach Liebe", "Die Ärzte", "Bäst Of"]);
+    rerender(<SongInfo title="שלום" artist="A & B" isExplicit albumArtUrl="" />);
+    expect(values()).toEqual(["שלום", "A & B"]);
+  });
+
   it("exposes the share media surface as a native button toggle", () => {
     const onMediaViewToggle = vi.fn();
     render(
@@ -123,7 +140,7 @@ describe("SongInfo media stage", () => {
     expect(screen.getByLabelText("Turntable")).toBeInTheDocument();
     expect(screen.getByLabelText("Vinyl record for Blue Train")).toBeInTheDocument();
     expect(container.querySelector("[data-spin-state='playing']")).toBeInTheDocument();
-    expect(screen.getByText("John Coltrane")).toBeInTheDocument();
+    expect(screen.getByText("John Coltrane", { selector: "[data-vinyl-label-subtitle]" })).toBeInTheDocument();
     expect(screen.getByText("1958")).toBeInTheDocument();
     expect(screen.getByText("STEREO MC-1958")).toBeInTheDocument();
   });

@@ -11,6 +11,7 @@ import {
   type VfdDisplayProps,
   VfdSizingMode,
 } from "@/components/ui/VfdDisplayTypes";
+import { VfdSelection } from "@/components/ui/VfdSelection";
 import { drawVfdCanvas } from "@/components/ui/vfdDisplayCanvas";
 import { resolveCanvasColors } from "@/components/ui/vfdDisplayColors";
 import {
@@ -358,6 +359,15 @@ export function VfdDisplay({
         height={canvasHeight}
         style={{ inlineSize: `${canvasWidth}px`, blockSize: `${canvasHeight}px` }}
       />
+      {lines.some((line) => line.selectableText) && (
+        <VfdSelection
+          lines={lines}
+          normalized={normalizedLines}
+          cells={cellCount}
+          state={renderStateRef}
+          requestDraw={requestDrawRef}
+        />
+      )}
     </section>
   );
 }

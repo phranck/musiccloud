@@ -184,6 +184,8 @@ export interface VfdDisplaySection {
 
 /** One fixed row in the VFD module. */
 export interface VfdDisplayLine {
+  /** Optional native selection layer over the leading text or first fill section, in reading order. */
+  selectableText?: string;
   /** Text or inline content for one fixed display row. Keep the row height stable. */
   content?: ReactNode;
   /** Optional fixed-cell sections. Use this for pinned left/center/right regions. */
@@ -394,6 +396,8 @@ export interface VfdLineTransition {
 
 /** Mutable render snapshot that the canvas pipeline reads on every animation tick. */
 export interface VfdCanvasRenderState {
+  /** Native text windows indexed by row, for synchronized marquee scrolling. */
+  selectionRows?: Map<number, HTMLElement>;
   lines: NormalizedVfdLine[];
   transitions: Map<number, VfdLineTransition>;
   marqueeStates: Map<string, VfdMarqueeRuntimeState>;

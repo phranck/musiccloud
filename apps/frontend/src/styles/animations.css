@@ -232,6 +232,34 @@ html[data-share-media-view="turntable"] .mc-share-media-screen .mc-share-media-s
   user-select: none;
 }
 
+.mc-vfd-selection {
+  position: absolute;
+  inset: calc(-1 * var(--mc-vfd-row-gap)) 0 0;
+  margin: auto;
+  display: grid;
+  grid-template-columns: 100%;
+  grid-auto-rows: calc(var(--mc-vfd-row-height) + var(--mc-vfd-row-gap));
+  height: var(--mc-vfd-display-height);
+  color: transparent;
+  font: var(--mc-vfd-row-height) / calc(var(--mc-vfd-row-height) + var(--mc-vfd-row-gap)) monospace;
+  font-variant-ligatures: none;
+  white-space: pre;
+}
+
+.mc-vfd-selection > span {
+  margin-left: calc((100% - var(--mc-vfd-row-width)) / 2);
+  overflow: auto hidden;
+  scrollbar-width: none;
+  cursor: text;
+  -webkit-user-select: text;
+  user-select: text;
+}
+
+.mc-vfd-selection span::selection {
+  color: transparent;
+  background: color-mix(in srgb, var(--mc-vfd-bright-color) 35%, transparent);
+}
+
 /* Playback-progress bar. Owned by the VFD display (VfdDisplay sets the
    `mc-vfd--with-progress` modifier + the fill vars when given a `progress`
    prop), so it rides the display's own row geometry independent of any
