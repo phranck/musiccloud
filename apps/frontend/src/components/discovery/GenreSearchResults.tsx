@@ -7,12 +7,14 @@ import { GenreColumn } from "@/components/ui/GenreColumn";
 import { GenreRowButton } from "@/components/ui/GenreRowButton";
 import { SlideArtworkKind } from "@/components/ui/SlideArtworkTypes";
 import { discoveryCopy } from "@/copy/discovery";
+import { useSearchPanel } from "@/hooks/useSearchHistory";
 import { buildHeadline } from "@/lib/genre-search/headline";
-import type { GenreSearchPayload, GenreSearchResults as GenreSearchResultsData } from "@/lib/types/app";
+import type { GenreSearchPayload, GenreSearchResults as GenreSearchResultsData, SearchPosition } from "@/lib/types/app";
 import { cn } from "@/lib/utils";
 
 interface GenreSearchResultsProps {
   results: GenreSearchResultsData;
+  position?: SearchPosition;
   /**
    * Parsed view of the submitted query — used to build the natural-
    * language summary shown as the card's headline.
@@ -57,6 +59,7 @@ interface GenreSearchResultsProps {
  */
 export function GenreSearchResults({
   results,
+  position,
   queryDetails,
   warnings,
   onSelect,
@@ -66,6 +69,7 @@ export function GenreSearchResults({
   loading = false,
   ref,
 }: GenreSearchResultsProps) {
+  const grid = useSearchPanel(position);
   const headline = buildHeadline(queryDetails);
 
   const hasAny =
@@ -129,6 +133,7 @@ export function GenreSearchResults({
         <p className="text-center text-sm text-text-muted py-8">{discoveryCopy.genreSearch.empty}</p>
       ) : (
         <div
+          ref={grid}
           className={cn(
             "grid grid-cols-1 gap-4 flex-1 min-h-0",
             columnCount === 2 && "md:grid-cols-2",
@@ -142,6 +147,7 @@ export function GenreSearchResults({
                 return (
                   <GenreRowButton
                     key={track.id}
+                    resultId={track.id}
                     index={i}
                     onClick={() => onSelect(track.webUrl, track.id)}
                     disabled={loading}
@@ -173,6 +179,7 @@ export function GenreSearchResults({
                 return (
                   <GenreRowButton
                     key={album.id}
+                    resultId={album.id}
                     index={i}
                     onClick={() => onSelect(album.webUrl, album.id)}
                     disabled={loading}
@@ -203,6 +210,7 @@ export function GenreSearchResults({
                 return (
                   <GenreRowButton
                     key={artist.id}
+                    resultId={artist.id}
                     index={i}
                     onClick={() => onSelect(artist.webUrl, artist.id)}
                     disabled={loading}

@@ -62,9 +62,46 @@ describe("useAppState candidate selection", () => {
     await act(() => result.current.handleSelectCandidate(CANDIDATE));
 
     expect(window.location.pathname).toBe("/reload-target");
-    expect(window.history.state).toEqual({ testMarker: "retained" });
+    expect(window.history.state).toEqual({ testMarker: "retained", mcSelection: true });
     unmount();
     expect(window.location.pathname).toBe("/reload-target");
+  });
+
+  it("retains in-app Back for a direct resolve from the genre grid", async () => {
+    vi.stubGlobal(
+      "fetch",
+      vi
+        .fn()
+        .mockResolvedValueOnce(jsonResponse({ status: "genre-browse", genres: [] }))
+        .mockResolvedValueOnce(jsonResponse({ ...TRACK_RESPONSE, shortUrl: "/genre-direct" }))
+        .mockResolvedValue(jsonResponse({ artistName: "Massive Attack" })),
+    );
+    const { result } = renderHook(() => useAppState());
+    await act(() => result.current.handleSubmit("genre:?"));
+    await act(() => result.current.handleSubmit("https://www.deezer.com/track/1"));
+    expect(result.current.canGoBack).toBe(true);
+    act(() => result.current.handleBack());
+    expect(result.current.state.type).toBe("genre-browse");
+    expect(location.pathname).toBe("/");
+  });
+
+  it.each(["failed", "cancelled"])("does not commit a %s selection", async (reason) => {
+    const original = { index: 5, scrollY: 23 };
+    window.history.replaceState(original, "", "/");
+    const before = window.history.length;
+    const fetchMock = candidateRequests();
+    vi.stubGlobal("fetch", fetchMock);
+    const { result } = renderHook(() => useAppState());
+    await act(() => result.current.handleSubmit("teardrop"));
+    if (reason === "failed") fetchMock.mockResolvedValueOnce(new Response("{}", { status: 500 }));
+    await act(async () => {
+      const selection = result.current.handleSelectCandidate(CANDIDATE);
+      if (reason === "cancelled") result.current.handleClear();
+      await selection;
+    });
+    expect(result.current.state.type).toBe(reason === "failed" ? "error" : "idle");
+    expect(window.history.state).toEqual(original);
+    expect(window.history.length).toBe(before);
   });
 
   it("restores the landing route only when the result has finished clearing", async () => {
@@ -249,20 +286,31 @@ describe("genre selections after a share search mode change", () => {
         );
       }),
     );
-    const { result, rerender } = renderHook((mode: ResolveMode) => useAppState(mode), { initialProps: initial });
+    const { result, rerender, unmount } = renderHook((mode: ResolveMode) => useAppState(mode), {
+      initialProps: initial,
+    });
     await act(() => result.current.handleSubmit("genre: jazz"));
     await act(() =>
       result.current.handleSelectGenreResult("https://www.deezer.com/track/1", cc ? "jamendo:1" : "deezer:1"),
     );
     expect(result.current.canGoBack).toBe(true);
     rerender(next);
-    act(() => result.current.handleBack());
-    expect(result.current.state.type).toBe("genre-search");
+    const traversed = new Promise<void>((resolve) =>
+      window.addEventListener("popstate", () => resolve(), { once: true }),
+    );
+    await act(async () => {
+      result.current.handleBack();
+      await traversed;
+    });
+    unmount();
+    // Astro mounts a fresh landing island for the restored history entry.
+    const { result: restored } = renderHook(() => useAppState(next));
+    expect(restored.current.state.type).toBe("genre-search");
     const webUrl = "https://www.deezer.com/track/2";
-    await act(() => result.current.handleSelectGenreResult(webUrl, cc ? "jamendo:2" : "deezer:2"));
+    await act(() => restored.current.handleSelectGenreResult(webUrl, cc ? "jamendo:2" : "deezer:2"));
     expect(requests.at(-1)).toEqual([endpoint, cc ? { selectedCandidate: "jamendo:2" } : { query: webUrl }]);
-    expect(result.current.state.type).toBe(cc ? "cc-result" : "result");
-    await act(() => result.current.handleSubmit("new search"));
+    expect(restored.current.state.type).toBe(cc ? "cc-result" : "result");
+    await act(() => restored.current.handleSubmit("new search"));
     expect(requests.at(-1)).toEqual([cc ? "/api/resolve" : "/api/cc/resolve", { query: "new search" }]);
   });
 });

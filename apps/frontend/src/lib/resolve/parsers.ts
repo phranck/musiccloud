@@ -70,8 +70,18 @@ export function appReducer({ screen, stack }: ReducerState, action: AppAction): 
     }
     case "RESOLVE_SUCCESS":
       return { screen: { type: "result", active: action.active, resolved: action.resolved }, stack };
+    case "RESTORE_SEARCH":
+      return action.entry;
     case "DISAMBIGUATION":
-      return { screen: { type: "disambiguation", candidates: action.candidates }, stack };
+      return {
+        screen: {
+          type: AppStateType.Disambiguation,
+          mode: action.mode,
+          query: action.query,
+          candidates: action.candidates,
+        },
+        stack,
+      };
     case "SELECT_CANDIDATE":
       if (screen.type === "disambiguation")
         return {

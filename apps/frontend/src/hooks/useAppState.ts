@@ -8,6 +8,7 @@ import {
   type UnifiedResolveSuccessResponse,
 } from "@musiccloud/shared";
 import { type Dispatch, useCallback, useEffect, useMemo, useReducer, useRef } from "react";
+import { captureSearch, forgetSearch, useSearchHistory } from "@/hooks/useSearchHistory";
 import { CardSignal, GenreSignal, ResolveSignal, SearchSignal, sendMusicSignal } from "@/lib/analytics/umami";
 import { detectRegion } from "@/lib/geo/detect-region";
 import {
@@ -23,7 +24,6 @@ import {
 import { setResolveMode } from "@/lib/resolve/resolveMode";
 import { prefetchArtistInfo } from "@/lib/share/artist-info-client";
 import { buildShareViewFromResolvedResponse } from "@/lib/share/share-view";
-import { replaceBrowserUrlWithShortUrl } from "@/lib/share/short-url";
 import { recordResolvedLink } from "@/lib/support/resolved-links";
 import {
   type ActiveResult,
@@ -40,6 +40,7 @@ import type { DisambiguationCandidate } from "@/lib/types/disambiguation";
 
 interface UseAppStateResult {
   state: AppState;
+  position: ReducerState["position"];
   active: ActiveResult | null;
   resolved: UnifiedResolveSuccessResponse | null;
   candidates: DisambiguationCandidate[] | null;
@@ -75,7 +76,7 @@ interface UseAppStateResult {
  */
 export function useAppState(mode: ResolveMode = ResolveMode.Commercial): UseAppStateResult {
   const initialState: ReducerState = { screen: { type: "idle" }, stack: [] };
-  const [{ screen, stack }, dispatch] = useReducer(appReducer, initialState);
+  const [{ screen, stack, position }, dispatch] = useReducer(appReducer, initialState);
 
   const isDisambiguating = screen.type === "disambiguation" || screen.type === "disambiguation_loading";
   const isClearing = screen.type === "clearing";
@@ -107,14 +108,15 @@ export function useAppState(mode: ResolveMode = ResolveMode.Commercial): UseAppS
 
   const resultShareUrl =
     active?.shareUrl ?? (screen.type === AppStateType.CcResult ? screen.ccActive.shareUrl : undefined);
-  useResolvedShareUrl(resultShareUrl);
-  useCountResolvedLink(resultShareUrl);
-
   const inFlight = useInFlightRequest();
+  const pending = useSearchHistory(resultShareUrl, dispatch, inFlight.cancel);
+  useCountResolvedLink(resultShareUrl);
 
   const handleSubmit = useCallback(
     async (url: string, searchMode = mode) => {
       const request = inFlight.begin();
+      pending.current = null;
+      forgetSearch();
       sendMusicSignal(SearchSignal.Submitted);
       dispatch({ type: "SUBMIT" });
       // A pasted Jamendo track, album or artist link belongs to the CC catalog:
@@ -135,7 +137,12 @@ export function useAppState(mode: ResolveMode = ResolveMode.Commercial): UseAppS
         if (!request.isCurrent()) return;
         if ("status" in data && data.status === "disambiguation") {
           sendMusicSignal(ResolveSignal.Completed);
-          dispatch({ type: "DISAMBIGUATION", candidates: data.candidates });
+          dispatch({
+            type: "DISAMBIGUATION",
+            query: url,
+            mode: useCc ? ResolveMode.Cc : ResolveMode.Commercial,
+            candidates: data.candidates,
+          });
           return;
         }
         if ("status" in data && data.status === "genre-browse") {
@@ -173,7 +180,7 @@ export function useAppState(mode: ResolveMode = ResolveMode.Commercial): UseAppS
         dispatchResolveError(dispatch, err);
       }
     },
-    [inFlight, mode],
+    [inFlight, mode, pending],
   );
 
   /**
@@ -184,16 +191,19 @@ export function useAppState(mode: ResolveMode = ResolveMode.Commercial): UseAppS
    */
   const handleSelectCandidate = useCallback(
     async (candidate: DisambiguationCandidate, revealAfter: Promise<void> = Promise.resolve()) => {
+      if (screen.type !== AppStateType.Disambiguation) return;
+      const selection = captureSearch({ screen, stack }, candidate.id);
       const request = inFlight.begin();
       sendMusicSignal(CardSignal.DisambiguationCandidate);
       dispatch({ type: "SELECT_CANDIDATE", selectedId: candidate.id });
       try {
-        const endpoint = mode === ResolveMode.Cc ? ENDPOINTS.frontend.ccResolve : ENDPOINTS.frontend.resolve;
+        const endpoint = screen.mode === ResolveMode.Cc ? ENDPOINTS.frontend.ccResolve : ENDPOINTS.frontend.resolve;
         const response = await resolveFetch(endpoint, { selectedCandidate: candidate.id }, request.signal);
-        if (mode === ResolveMode.Cc) {
+        if (screen.mode === ResolveMode.Cc) {
           const data = (await response.json()) as CcResolveData;
           await revealAfter;
           if (!request.isCurrent()) return;
+          pending.current = selection;
           sendMusicSignal(ResolveSignal.Completed);
           dispatchCcResult(dispatch, data);
         } else {
@@ -202,6 +212,7 @@ export function useAppState(mode: ResolveMode = ResolveMode.Commercial): UseAppS
           if (request.isCurrent()) prefetchArtistColumn(resolved);
           await revealAfter;
           if (!request.isCurrent()) return;
+          pending.current = selection;
           sendMusicSignal(ResolveSignal.Completed);
           dispatch({ type: "RESOLVE_SUCCESS", active: parseResolveResponse(data), resolved });
         }
@@ -212,7 +223,7 @@ export function useAppState(mode: ResolveMode = ResolveMode.Commercial): UseAppS
         dispatchResolveError(dispatch, err);
       }
     },
-    [inFlight, mode],
+    [inFlight, screen, stack, pending],
   );
 
   /**
@@ -227,8 +238,9 @@ export function useAppState(mode: ResolveMode = ResolveMode.Commercial): UseAppS
    */
   const handleSelectGenreResult = useCallback(
     async (webUrl: string, id: string) => {
-      if (!genreSearchPayload) return;
-      const isCc = genreSearchPayload.mode === ResolveMode.Cc;
+      if (screen.type !== AppStateType.GenreSearch) return;
+      const selection = captureSearch({ screen, stack }, id);
+      const isCc = screen.payload.mode === ResolveMode.Cc;
       const request = inFlight.begin();
       dispatch({ type: "SELECT_GENRE_RESULT", selectedId: id });
       try {
@@ -243,11 +255,13 @@ export function useAppState(mode: ResolveMode = ResolveMode.Commercial): UseAppS
         if (isCc) {
           const data = (await response.json()) as CcResolveData;
           if (!request.isCurrent()) return;
+          pending.current = selection;
           sendMusicSignal(ResolveSignal.Completed);
           dispatchCcResult(dispatch, data);
         } else {
           const data = (await response.json()) as UnifiedResolveSuccessResponse;
           if (!request.isCurrent()) return;
+          pending.current = selection;
           sendMusicSignal(ResolveSignal.Completed);
           prefetchArtistColumn(data);
           dispatch({ type: "RESOLVE_SUCCESS", active: parseUnifiedResolveResponse(data), resolved: data });
@@ -258,23 +272,31 @@ export function useAppState(mode: ResolveMode = ResolveMode.Commercial): UseAppS
         dispatchResolveError(dispatch, err);
       }
     },
-    [inFlight, genreSearchPayload],
+    [inFlight, screen, stack, pending],
   );
 
   // Leaving a screen abandons its request, so its answer cannot land on the
   // screen the user went to.
   const handleClear = useCallback(() => {
     inFlight.cancel();
+    pending.current = null;
+    forgetSearch();
     dispatch({ type: "CLEAR_START" });
-  }, [inFlight]);
+  }, [inFlight, pending]);
 
   const handleBack = useCallback(() => {
     inFlight.cancel();
+    if (resultShareUrl && canGoBack && window.history.state?.mcSelection) {
+      window.history.back();
+      return;
+    }
+    forgetSearch();
     dispatch({ type: "NAV_BACK" });
-  }, [inFlight]);
+  }, [inFlight, resultShareUrl, canGoBack]);
 
   return {
     state: screen,
+    position,
     active,
     resolved,
     candidates,
@@ -296,29 +318,6 @@ export function useAppState(mode: ResolveMode = ResolveMode.Commercial): UseAppS
     handleBack,
     handleClear,
   };
-}
-
-/**
- * Keeps a landing result's reload target aligned with the displayed recording.
- *
- * Initial idle renders do not own the route, because the landing component can
- * also appear behind a content overlay. Once a result owns it, returning to
- * search restores the landing path. Unmounting does not restore it, so a reload
- * or navigation retains the share URL rather than discarding the shown result.
- *
- * @param shortUrl - Current commercial or CC result URL, absent outside a result.
- */
-function useResolvedShareUrl(shortUrl: string | undefined): void {
-  const ownsRoute = useRef(false);
-  useEffect(() => {
-    if (shortUrl) {
-      replaceBrowserUrlWithShortUrl(shortUrl);
-      ownsRoute.current = true;
-    } else if (ownsRoute.current) {
-      replaceBrowserUrlWithShortUrl("/");
-      ownsRoute.current = false;
-    }
-  }, [shortUrl]);
 }
 
 /**

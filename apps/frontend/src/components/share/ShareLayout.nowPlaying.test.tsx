@@ -251,7 +251,7 @@ describe("ShareLayout cover nudge playback timing", () => {
   });
 });
 
-it("abandons a popular track when a new search unmounts the share page", async () => {
+it.each(["unmount", "traverse"])("abandons a popular track on %s before the next page renders", async (exit) => {
   const title = document.title;
   const url = window.location.href;
   const state = window.history.state;
@@ -275,8 +275,9 @@ it("abandons a popular track when a new search unmounts the share page", async (
     );
     fireEvent.click(screen.getByTestId("artist-panel"));
     expect(trackResolver).toHaveBeenCalledOnce();
-    unmount();
+    if (exit === "unmount") unmount();
     window.history.replaceState(null, "", "/new-search");
+    if (exit === "traverse") window.dispatchEvent(new PopStateEvent("popstate"));
     document.title = "New search";
     await act(async () => {
       finish();

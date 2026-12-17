@@ -82,6 +82,23 @@ function selectGenreTile(
   void handleSubmit(query);
 }
 
+/** Restored rows take focus inside their lazy panel once it has mounted. */
+function focusPanel(panel: HTMLDivElement | null) {
+  panel?.focus();
+}
+
+function usePreloadResults(loading: boolean) {
+  useEffect(() => {
+    if (!loading) return;
+
+    const frame = window.requestAnimationFrame(() => {
+      preloadResolveResultRuntime();
+    });
+
+    return () => window.cancelAnimationFrame(frame);
+  }, [loading]);
+}
+
 function LandingPageInner({
   exampleShortId = null,
   ccExampleShortId = null,
@@ -98,12 +115,11 @@ function LandingPageInner({
   // track; falls back to the commercial example when no CC example exists yet.
   const activeExampleShortId = mode === ResolveMode.Cc && ccExampleShortId ? ccExampleShortId : exampleShortId;
 
-  const resultsPanelRef = useRef<HTMLDivElement>(null);
-  const disambiguationRef = useRef<HTMLDivElement>(null);
   const searchFieldRef = useRef<HTMLDivElement>(null);
 
   const {
     state,
+    position,
     active,
     resolved,
     candidates,
@@ -172,27 +188,21 @@ function LandingPageInner({
 
   // Sync input value when back-navigation restores a previous screen.
   useEffect(() => {
-    if (state.type === AppStateType.GenreSearch || state.type === AppStateType.GenreSearchLoading) {
+    if (state.type === AppStateType.Disambiguation && position) {
+      setInputValue(state.query);
+    } else if (state.type === AppStateType.GenreSearch || state.type === AppStateType.GenreSearchLoading) {
       setInputValue(state.payload.query);
     } else if (state.type === AppStateType.GenreBrowse) {
       setInputValue(GENRE_BROWSE_QUERY);
     }
-  }, [state]);
+  }, [state, position]);
 
+  const resultsPanelRef = useRef<HTMLDivElement>(null);
   const focusActive =
     state.type === AppStateType.Result ? state.active : state.type === AppStateType.CcResult ? state.ccActive : null;
-  const focusCandidates = state.type === AppStateType.Disambiguation ? state.candidates : null;
-  const focusGenreResults = state.type === AppStateType.GenreSearch ? state.payload : null;
-  const genreSearchRef = useRef<HTMLDivElement>(null);
   useEffect(() => {
     if (focusActive) resultsPanelRef.current?.focus();
   }, [focusActive]);
-  useEffect(() => {
-    if (focusCandidates) disambiguationRef.current?.focus();
-  }, [focusCandidates]);
-  useEffect(() => {
-    if (focusGenreResults) genreSearchRef.current?.focus();
-  }, [focusGenreResults]);
 
   // Creative-Commons result: a self-contained state branch (no `active`,
   // no `resolved`) carrying just the CC track. Rendered through its own
@@ -209,15 +219,7 @@ function LandingPageInner({
     clearSearch: handleClear,
   });
 
-  useEffect(() => {
-    if (state.type !== AppStateType.Loading) return;
-
-    const frame = window.requestAnimationFrame(() => {
-      preloadResolveResultRuntime();
-    });
-
-    return () => window.cancelAnimationFrame(frame);
-  }, [state.type]);
+  usePreloadResults(state.type === AppStateType.Loading);
 
   const { activeShareView, activeShareConfig, activeArtistName } = buildActiveShareSelection(resolved, active);
   const header = (
@@ -275,7 +277,13 @@ function LandingPageInner({
 
               {christmas.showsRoom && <CandleHeadroom opening={christmas.isArriving} />}
 
-              <div ref={searchFieldRef} data-resolve-mode={mode} className="w-full flex items-center justify-center">
+              <div
+                ref={searchFieldRef}
+                data-resolve-mode={
+                  state.type === AppStateType.Disambiguation ? state.mode : (genreSearchPayload?.mode ?? mode)
+                }
+                className="w-full flex items-center justify-center"
+              >
                 <HeroInput
                   value={inputValue}
                   onChange={setInputValue}
@@ -314,10 +322,15 @@ function LandingPageInner({
               )}
 
               {candidates && candidates.length > 0 && (
-                <div ref={disambiguationRef} tabIndex={-1} className="outline-none w-full">
+                <div
+                  ref={position || selectedCandidateId ? undefined : focusPanel}
+                  tabIndex={-1}
+                  className="outline-none w-full"
+                >
                   <Suspense fallback={null}>
                     <DisambiguationPanel
                       candidates={candidates}
+                      position={position}
                       onSelect={handleSelectCandidate}
                       onCancel={handleCancelWithReturn}
                       selectedId={selectedCandidateId}
@@ -339,7 +352,8 @@ function LandingPageInner({
               {genreSearchPayload && (
                 <Suspense fallback={null}>
                   <GenreSearchResults
-                    ref={genreSearchRef}
+                    ref={position || selectedGenreResultId ? undefined : focusPanel}
+                    position={position}
                     results={genreSearchPayload.results}
                     queryDetails={genreSearchPayload.queryDetails}
                     warnings={genreSearchPayload.warnings}

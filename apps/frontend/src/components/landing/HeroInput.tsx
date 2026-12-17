@@ -73,7 +73,7 @@ export function HeroInput({
   // Focus input on mount for non-touch devices only. A direct share-page
   // Escape exit sets a one-shot flag so the landing field regains focus.
   useEffect(() => {
-    if (share) return;
+    if (share || compact) return;
     let forceFocus = false;
     try {
       forceFocus = window.sessionStorage.getItem("mc:focusHero") === "1";
@@ -86,7 +86,7 @@ export function HeroInput({
       const timer = setTimeout(() => inputRef.current?.focus(), 50);
       return () => clearTimeout(timer);
     }
-  }, [share]);
+  }, [share, compact]);
 
   const cancelAutoSubmit = useCallback(() => {
     if (autoSubmitTimer.current) {
