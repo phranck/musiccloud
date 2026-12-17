@@ -130,7 +130,16 @@ describe("YouTube", () => {
   });
 
   it("answers not found for an empty result", async () => {
-    fetchWithTimeoutMock.mockResolvedValue(jsonResponse({ items: [] }));
+    const sectionListRenderer = { contents: [] };
+    const tabs = [{ tabRenderer: { content: { sectionListRenderer } } }];
+    const data = JSON.stringify({ contents: { tabbedSearchResultsRenderer: { tabs } } }).replaceAll('"', "\\x22");
+    fetchWithTimeoutMock.mockImplementation(async (input: string) =>
+      input.startsWith("https://music.youtube.com/")
+        ? new Response(
+            `<script>initialData.push({path: '/search', params: JSON.parse('{}'), data: '${data}'});</script>`,
+          )
+        : jsonResponse({ items: [] }),
+    );
 
     await expect(youtubeAdapter.searchTrack({ title: "Alison", artist: "Slowdive" })).resolves.toMatchObject({
       found: false,
