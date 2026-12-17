@@ -350,21 +350,22 @@ function useTrackResolver(params: {
   dispatchUi: Dispatch<ShareUiAction>;
 }) {
   const { currentConfig, currentArtistName, currentArtistContext, trackResolver, dispatchUi } = params;
-  // Race hardening for overlapping selections (e.g. a similar-artist click quickly
-  // followed by a same-album popular-track click): the token tags each resolve so a
-  // stale resolve/preload can never dispatch, and the shared AbortController cancels
-  // the predecessor's resolve + preload. Last selection always wins.
-  const resolveRequestRef = useRef(0);
+  // The controller doubles as the request token. Dropping its identity before
+  // aborting also invalidates a resolver that ignores cancellation.
   const resolveAbortRef = useRef<AbortController | null>(null);
+  const cancel = useCallback(() => {
+    const current = resolveAbortRef.current;
+    resolveAbortRef.current = null;
+    current?.abort();
+  }, []);
+  useEffect(() => cancel, [cancel]);
+
   return useCallback(
     async (track: ArtistTopTrack) => {
-      // Supersede any in-flight resolve, then tag this request as the latest one.
-      resolveAbortRef.current?.abort();
+      cancel();
       const controller = new AbortController();
       resolveAbortRef.current = controller;
-      const requestId = resolveRequestRef.current + 1;
-      resolveRequestRef.current = requestId;
-      const isLatest = () => requestId === resolveRequestRef.current;
+      const isLatest = () => resolveAbortRef.current === controller;
 
       const timeout = setTimeout(() => controller.abort(), TRACK_RESOLVE_TIMEOUT_MS);
       let keepResolveLoadingForArtistFetch = false;
@@ -379,7 +380,7 @@ function useTrackResolver(params: {
         // until the swap can commit and the animation starts on ready data (never a
         // placeholder). Same album keeps the deck spinning and switches the source
         // seamlessly (MC-111), so it needs no gate.
-        if (!sameAlbum(currentConfig, update.config)) {
+        if (isLatest() && !sameAlbum(currentConfig, update.config)) {
           await preloadResolvedMedia(update.config, { signal: controller.signal });
         }
 
@@ -427,7 +428,7 @@ function useTrackResolver(params: {
         clearTimeout(timeout);
       }
     },
-    [currentArtistContext, currentArtistName, currentConfig, dispatchUi, trackResolver],
+    [cancel, currentArtistContext, currentArtistName, currentConfig, dispatchUi, trackResolver],
   );
 }
 
