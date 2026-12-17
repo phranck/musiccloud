@@ -525,6 +525,7 @@ const SERVICE_LINK_TABLES = {
  * @param kind - Which entity the links belong to.
  * @param entityId - The track, album or artist entity.
  * @param links - The links to write. An empty list writes nothing.
+ * @param conflict - Keep existing destinations when a simultaneous resolve already committed.
  * @param now - Stamped as `created_at` on a new row.
  */
 export async function upsertServiceLinks(
@@ -533,18 +534,23 @@ export async function upsertServiceLinks(
   entityId: string,
   links: readonly ServiceLinkWrite[],
   now: Date,
+  conflict: "replace" | "keep" = "replace",
 ): Promise<void> {
   const { table, entityColumn } = SERVICE_LINK_TABLES[kind];
+  const action =
+    conflict === "keep"
+      ? "NOTHING"
+      : `UPDATE SET
+        external_id = EXCLUDED.external_id,
+        url = EXCLUDED.url,
+        confidence = EXCLUDED.confidence,
+        match_method = EXCLUDED.match_method`;
   for (const link of links) {
     await client.query(
       `INSERT INTO ${table} (
         id, ${entityColumn}, service, external_id, url, confidence, match_method, created_at
       ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8)
-      ON CONFLICT (${entityColumn}, service) DO UPDATE SET
-        external_id = EXCLUDED.external_id,
-        url = EXCLUDED.url,
-        confidence = EXCLUDED.confidence,
-        match_method = EXCLUDED.match_method`,
+      ON CONFLICT (${entityColumn}, service) DO ${action}`,
       [
         `${entityId}-${link.service}`,
         entityId,

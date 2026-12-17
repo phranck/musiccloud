@@ -126,8 +126,8 @@ export interface CatalogRepository {
    */
   findTrackByUrl(url: string): Promise<CachedTrackResult | null>;
   /**
-   * Finds a track through a link it has on one service, counting only links
-   * that identify the recording (source or ISRC match).
+   * Finds a track through a unique source link. A borrowed ISRC destination
+   * cannot establish the release without provider metadata.
    *
    * @param service - Service id the link belongs to.
    * @param externalId - The service's own id for the track.
@@ -135,12 +135,13 @@ export interface CatalogRepository {
    */
   findTrackByServiceLink(service: string, externalId: string): Promise<CachedTrackResult | null>;
   /**
-   * Finds track by ISRC.
+   * Finds a recording by ISRC, restricted to a compatible release when known.
+   * @param albumName - Release selected by the source provider.
    *
    * @param isrc - The `isrc` value.
    * @returns The matching record, or `null` when no row matches.
    */
-  findTrackByIsrc(isrc: string): Promise<CachedTrackResult | null>;
+  findTrackByIsrc(isrc: string, albumName?: string): Promise<CachedTrackResult | null>;
   /**
    * Finds tracks by text search.
    *
@@ -185,7 +186,7 @@ export interface CatalogRepository {
    */
   persistTrackWithLinks(
     data: PersistTrackData,
-  ): Promise<{ trackId: string; shortId: string; artistCredits: ArtistCredit[] }>;
+  ): Promise<{ trackId: string; shortId: string; artistCredits: ArtistCredit[]; canonical?: CachedTrackResult }>;
   /**
    * Adds links to track.
    *

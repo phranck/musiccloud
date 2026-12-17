@@ -17,6 +17,7 @@
  */
 
 import { getRepository, type TrackRepository } from "../db/index.js";
+import type { CachedTrackResult } from "../db/repository.js";
 import { log } from "../lib/infra/logger.js";
 import { isExpiredPreviewUrl, previewObservation } from "../lib/preview-url.js";
 import { saveExternalIdsLogged } from "./external-ids.js";
@@ -26,6 +27,8 @@ import type { ResolutionResult } from "./resolver.js";
 import type { ArtistCredit } from "./types.js";
 
 export interface PersistResolutionResult {
+  /** Snapshot after merging destinations into a concurrent winner. */
+  canonical?: CachedTrackResult;
   trackId: string;
   shortId: string;
   /** The preview URL that the caller should surface to clients. May be the
@@ -53,7 +56,7 @@ export async function persistResolution(result: ResolutionResult): Promise<Persi
     return persistCachedResolution(repo, result, result.trackId, result.shortId);
   }
 
-  const { trackId, shortId, artistCredits } = await repo.persistTrackWithLinks({
+  const { trackId, shortId, artistCredits, canonical } = await repo.persistTrackWithLinks({
     sourceTrack: {
       ...result.sourceTrack,
       sourceUrl: result.sourceTrack.webUrl,
@@ -110,7 +113,7 @@ export async function persistResolution(result: ResolutionResult): Promise<Persi
     if (fresh) refreshedPreviewUrl = fresh;
   }
 
-  return { trackId, shortId, refreshedPreviewUrl, artistCredits };
+  return { trackId, shortId, refreshedPreviewUrl, artistCredits, canonical };
 }
 
 /**

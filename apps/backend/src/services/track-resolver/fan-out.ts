@@ -17,6 +17,7 @@ import { RESOLVE_RESPONSE_DEADLINE_MS, settleWithinDeadline } from "../fan-out-d
 import { getActiveAdapters } from "../index.js";
 import { isTrackSearchFallbackMatch, recordingSearchQuery } from "../plugins/_shared/track-search-query.js";
 import { collectSettledLinks } from "../resolved-links.js";
+import { releaseConflict } from "../track-release.js";
 import type { MatchResult, NormalizedTrack, ServiceAdapter } from "../types.js";
 import { normalizeTrackLinks } from "./completion.js";
 import type { ResolvedLink } from "./types.js";
@@ -167,7 +168,10 @@ async function resolveOnService(
     const sourceId = adapter.detectUrl(knownLink.url);
     if (sourceId) {
       const track = await adapter.getTrack(sourceId);
-      if (!isTrackSearchFallbackMatch(recordingSearchQuery(sourceTrack), track)) {
+      if (
+        releaseConflict(sourceTrack.albumName, track.albumName) ||
+        !isTrackSearchFallbackMatch(recordingSearchQuery(sourceTrack), track)
+      ) {
         log.deviation(
           {
             component: "Resolver",
@@ -191,7 +195,7 @@ async function resolveOnService(
     }
 
     const track = await adapter.findByIsrc(sourceTrack.isrc);
-    if (track) {
+    if (track && !releaseConflict(sourceTrack.albumName, track.albumName)) {
       return resolvedTrackLink(adapter, track, IDENTIFIER_MATCH_CONFIDENCE, "isrc");
     }
   }
@@ -216,6 +220,7 @@ async function resolveViaSearch(adapter: ServiceAdapter, sourceTrack: Normalized
     throw new UpstreamUnavailableError(adapter.id, "track search returned incompatible recording metadata");
   }
 
+  if (releaseConflict(sourceTrack.albumName, result.track.albumName)) return null;
   return resolvedTrackLink(
     adapter,
     result.track,

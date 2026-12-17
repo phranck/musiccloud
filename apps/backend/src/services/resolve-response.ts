@@ -33,11 +33,13 @@ import { toApiLinks } from "../lib/server/api-links.js";
 import { shortUrlFor } from "../lib/server/short-url.js";
 import { type AlbumResolutionResult, resolveAlbumUrl } from "./album-resolver.js";
 import { type ArtistResolutionResult, resolveArtistUrl } from "./artist-resolver.js";
+import { pickRecordingArtworkUrl } from "./artwork.js";
 import { saveExternalIdsLogged } from "./external-ids.js";
+import { filterDisabledLinks } from "./index.js";
 import { persistResolution } from "./persist-resolution.js";
 import { classifyMusicUrl } from "./plugins/registry.js";
 import { isTrackPreviewRefreshable } from "./preview-refresh.js";
-import { toStoredLinks } from "./resolved-links.js";
+import { fromCachedLinks, toStoredLinks } from "./resolved-links.js";
 import { expandShortLink, persistLateTrackLinks, type ResolutionResult, resolveQuery } from "./resolver.js";
 import { resolveAlbumVinylLayout, resolveTrackVinylLayout } from "./track-vinyl-layout.js";
 
@@ -56,7 +58,16 @@ export async function persistTrackAndRespond(
   result: ResolutionResult,
   origin: string,
 ): Promise<UnifiedResolveSuccessResponse> {
-  const { trackId, shortId, refreshedPreviewUrl, artistCredits } = await persistResolution(result);
+  const { trackId, shortId, refreshedPreviewUrl, artistCredits, canonical } = await persistResolution(result);
+  // A concurrent request may have committed this release with a different
+  // protected cover. Return its metadata and the combined persisted links.
+  if (canonical) {
+    result = {
+      ...result,
+      sourceTrack: { ...canonical.track, artworkUrl: pickRecordingArtworkUrl(canonical.track.artworkUrl) },
+      links: await filterDisabledLinks(fromCachedLinks(canonical.links)),
+    };
+  }
   // Services that missed the response deadline are stored once they answer,
   // detached from this request so the response does not wait for them.
   if (result.lateLinks) void persistLateTrackLinks(trackId, result.lateLinks);

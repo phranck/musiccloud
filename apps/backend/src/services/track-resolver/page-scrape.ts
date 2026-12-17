@@ -188,7 +188,11 @@ export async function resolveUrlViaScrape(url: string, sourceServiceId: ServiceI
     resolvedTrackLink(bestAdapter, bestSourceTrack, bestConfidence, "search"),
   ];
   if (bestSourceTrack.isrc) {
-    const cached = await tryCache({ isrc: bestSourceTrack.isrc });
+    const cached = await tryCache({
+      url: bestSourceTrack.webUrl,
+      isrc: bestSourceTrack.isrc,
+      albumName: bestSourceTrack.albumName,
+    });
     if (cached) return fillMissingServices(cached, observations);
   }
 

@@ -411,8 +411,8 @@ export class PostgresAdapter
     return tracksFindTrackByServiceLink(this.pool, service, externalId);
   }
 
-  findTrackByIsrc(isrc: string): Promise<CachedTrackResult | null> {
-    return tracksFindTrackByIsrc(this.pool, isrc);
+  findTrackByIsrc(isrc: string, albumName?: string): Promise<CachedTrackResult | null> {
+    return tracksFindTrackByIsrc(this.pool, isrc, albumName);
   }
 
   findTracksByTextSearch(query: string, maxResults: number = 10): Promise<NormalizedTrack[]> {
@@ -465,6 +465,7 @@ export class PostgresAdapter
     trackId: string;
     shortId: string;
     artistCredits: ArtistCredit[];
+    canonical?: CachedTrackResult;
   }> {
     return tracksPersistTrackWithLinks(this.pool, data);
   }

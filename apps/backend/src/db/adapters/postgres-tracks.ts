@@ -23,7 +23,7 @@ import type { Pool } from "pg";
 import { log } from "../../lib/infra/logger.js";
 import { normalizeReleaseDate } from "../../lib/release-date.js";
 import { generateTrackId } from "../../lib/short-id.js";
-import { TRACK_IDENTITY_MATCH_METHODS } from "../../services/constants.js";
+import { selectRelease } from "../../services/track-release.js";
 import type { NormalizedTrack, TrackSource } from "../../services/types.js";
 import type {
   ArtistCredit,
@@ -122,7 +122,7 @@ export async function findTrackByUrl(pool: Pool, url: string): Promise<CachedTra
     LEFT JOIN service_links sl ON t.id = sl.track_id
     LEFT JOIN short_urls su ON t.id = su.track_id
     WHERE t.source_url = $1
-    ORDER BY sl.created_at ASC`,
+    ORDER BY t.created_at, t.id, sl.created_at`,
     [url],
   );
 
@@ -134,10 +134,9 @@ export async function findTrackByUrl(pool: Pool, url: string): Promise<CachedTra
  * Resolves a track through a link it already has on one service, so a pasted
  * link the database knows resolves without asking that service.
  *
- * Only links that identify the recording count ({@link TRACK_IDENTITY_MATCH_METHODS}):
- * a text match can be confident and still be another recording, and answering
- * the pasted link with it would show the wrong song. Uses the
- * `(service, external_id)` index of `service_links`.
+ * A borrowed ISRC destination identifies only the recording. Only a
+ * unique source can identify a release without fetching metadata. A picked
+ * search row is also a source when its URL is the recorded source URL.
  *
  * @param pool - Postgres connection pool.
  * @param service - Service id the link belongs to.
@@ -149,55 +148,52 @@ export async function findTrackByServiceLink(
   service: string,
   externalId: string,
 ): Promise<CachedTrackResult | null> {
-  const result = await pool.query(
-    `SELECT ${TRACK_WITH_LINK_COLUMNS}
-    FROM tracks t
+  const result = await pool.query<TrackWithLinkRow & { known_method: string; known_url: string }>(
+    `SELECT ${TRACK_WITH_LINK_COLUMNS}, known.match_method AS known_method, known.url AS known_url
+    FROM service_links known
+    JOIN tracks t ON t.id = known.track_id
     LEFT JOIN service_links sl ON t.id = sl.track_id
     LEFT JOIN short_urls su ON t.id = su.track_id
-    WHERE t.id = (
-      SELECT known.track_id FROM service_links known
-      WHERE known.service = $1 AND known.external_id = $2 AND known.match_method = ANY($3::text[])
-      ORDER BY known.created_at ASC
-      LIMIT 1
-    )
-    ORDER BY sl.created_at ASC`,
-    [service, externalId, TRACK_IDENTITY_MATCH_METHODS],
+    WHERE known.service = $1 AND known.external_id = $2
+    ORDER BY sl.created_at`,
+    [service, externalId],
   );
-
-  if (result.rows.length === 0) return null;
-  return buildCachedResult(result.rows as TrackWithLinkRow[]);
+  const owners = result.rows.filter(
+    (row) => row.known_method === "source" || (row.source_service === service && row.source_url === row.known_url),
+  );
+  if (new Set(owners.map((row) => row.id)).size !== 1) return null;
+  return buildCachedResult(owners);
 }
 
 /**
- * Resolves a track by ISRC, hitting the canonical column first and
- * falling back to the external-id aggregation table.
- *
- * The fast path uses the single-column `idx_tracks_isrc` index because
- * most tracks have their primary ISRC stored there from persistence
- * time. The fallback path catches regional-variant ISRCs that a
- * different service reported during a prior cross-service resolve but
- * are not the canonical value on `tracks.isrc`.
+ * Indexed lookups for the recording's primary and observed ISRCs. UNION
+ * keeps a track observed through several services in the result only once.
+ */
+const RECORDING_IDS = `
+  SELECT id FROM tracks WHERE isrc = $1
+  UNION SELECT track_id FROM track_external_ids WHERE id_type = 'isrc' AND id_value = $1`;
+
+/**
+ * Resolve an ISRC across releases. The canonical identifier wins a tie,
+ * but a named selection always requires a matching release.
  *
  * @param pool - Postgres connection pool.
  * @param isrc - ISRC to resolve.
+ * @param albumName - Requested release, if known.
  * @returns The cached track result, or null when no track matches either path.
  */
-export async function findTrackByIsrc(pool: Pool, isrc: string): Promise<CachedTrackResult | null> {
+export async function findTrackByIsrc(pool: Pool, isrc: string, albumName?: string): Promise<CachedTrackResult | null> {
   const result = await pool.query(
     `SELECT ${TRACK_WITH_LINK_COLUMNS}
     FROM tracks t
     LEFT JOIN service_links sl ON t.id = sl.track_id
     LEFT JOIN short_urls su ON t.id = su.track_id
-    WHERE t.isrc = $1
-    ORDER BY sl.created_at ASC`,
+    WHERE t.id IN (${RECORDING_IDS})
+    ORDER BY (t.isrc = $1) DESC NULLS LAST, t.created_at, t.id, sl.created_at`,
     [isrc],
   );
 
-  if (result.rows.length > 0) {
-    return buildCachedResult(result.rows as TrackWithLinkRow[]);
-  }
-
-  return findTrackByExternalId(pool, "isrc", isrc);
+  return buildCachedResult(result.rows as TrackWithLinkRow[], albumName);
 }
 
 /**
@@ -399,21 +395,16 @@ export async function loadByTrackId(pool: Pool, trackId: string): Promise<ShareP
  * Transactional upsert of a track, its artist credits and its service
  * links.
  *
- * Dedup logic: looks up an existing track first by ISRC (when set), then
- * by `source_url`. When either lookup hits, the existing track row is
- * updated in place (preserving its id and short-id); otherwise a fresh
- * track + short-id pair is inserted. {@link lockPersistIdentity} holds back
- * a second persist of the same identity until this one commits, because
- * neither index is unique and two at once would both insert. Artist credits are replaced
- * wholesale via {@link replaceTrackArtistCredits}. Service links are
- * upserted on `(track_id, service)`.
+ * Lock both keys in a fixed order. The exact source URL wins. A shared
+ * recording identifier only reuses a compatible release. A concurrent winner
+ * keeps its canonical metadata and short id.
  *
  * Runs the whole sequence on a single client inside a `BEGIN` /
  * `COMMIT` block; any error rolls the transaction back.
  *
  * @param pool - Postgres connection pool.
  * @param data - Source-track payload plus link list.
- * @returns The resolved `trackId`, `shortId` and the freshly written credits.
+ * @returns The stored ids and credits, plus the canonical snapshot on reuse.
  * @throws Query errors propagate after rollback.
  */
 export async function persistTrackWithLinks(
@@ -423,86 +414,61 @@ export async function persistTrackWithLinks(
   trackId: string;
   shortId: string;
   artistCredits: ArtistCredit[];
+  canonical?: CachedTrackResult;
 }> {
   const client = await pool.connect();
   try {
     await client.query("BEGIN");
-    await lockPersistIdentity(client, "track", data.sourceTrack.isrc, data.sourceTrack.sourceUrl);
-
+    const { isrc, sourceUrl, albumName } = data.sourceTrack;
+    await lockPersistIdentity(client, "track", isrc, undefined);
+    await lockPersistIdentity(client, "track", undefined, sourceUrl);
     const now = new Date();
-
-    let existingTrackId: string | null = null;
-    let existingShortId: string | null = null;
-
-    if (data.sourceTrack.isrc) {
-      const found = await client.query(
-        `SELECT t.id, su.id as short_id FROM tracks t
-         LEFT JOIN short_urls su ON t.id = su.track_id
-         WHERE t.isrc = $1 LIMIT 1`,
-        [data.sourceTrack.isrc],
+    const found = await client.query<Pick<TrackWithLinkRow, "id" | "album_name" | "short_id" | "source_url">>(
+      `SELECT t.id, t.album_name, t.source_url, su.id as short_id
+       FROM tracks t LEFT JOIN short_urls su ON t.id = su.track_id
+       WHERE t.id IN (${RECORDING_IDS} UNION SELECT id FROM tracks WHERE source_url = $2)
+       ORDER BY (t.isrc = $1) DESC NULLS LAST, t.created_at, t.id`,
+      [isrc || null, sourceUrl || null],
+    );
+    const existing =
+      (sourceUrl && found.rows.find((row) => row.source_url === sourceUrl)) || selectRelease(found.rows, albumName);
+    if (existing) {
+      const shortId = existing.short_id ?? (await mintShortUrl(client, "short_urls", existing.id, now));
+      await upsertServiceLinks(client, "track", existing.id, data.links, now, "keep");
+      const stored = await client.query<TrackWithLinkRow>(
+        `SELECT ${TRACK_WITH_LINK_COLUMNS} FROM tracks t
+         JOIN short_urls su ON t.id = su.track_id
+         LEFT JOIN service_links sl ON t.id = sl.track_id
+         WHERE t.id = $1 ORDER BY sl.created_at`,
+        [existing.id],
       );
-      if (found.rows.length > 0) {
-        existingTrackId = found.rows[0].id;
-        existingShortId = found.rows[0].short_id;
-      }
+      const canonical = buildCachedResult(stored.rows);
+      if (!canonical) throw new Error("Missing track after concurrent resolution");
+      await client.query("COMMIT");
+      return { trackId: existing.id, shortId, artistCredits: canonical.track.artistCredits ?? [], canonical };
     }
-
-    if (!existingTrackId && data.sourceTrack.sourceUrl) {
-      const found = await client.query(
-        `SELECT t.id, su.id as short_id FROM tracks t
-         LEFT JOIN short_urls su ON t.id = su.track_id
-         WHERE t.source_url = $1 LIMIT 1`,
-        [data.sourceTrack.sourceUrl],
-      );
-      if (found.rows.length > 0) {
-        existingTrackId = found.rows[0].id;
-        existingShortId = found.rows[0].short_id;
-      }
-    }
-
-    const trackId = existingTrackId ?? generateTrackId();
-
-    if (existingTrackId) {
-      await client.query(
-        `UPDATE tracks SET
-          title = $2, album_name = $3, artwork_url = $4,
-          duration_ms = $5, release_date = $6, is_explicit = $7,
-          updated_at = $8
-        WHERE id = $1`,
-        [
-          trackId,
-          data.sourceTrack.title,
-          data.sourceTrack.albumName ?? null,
-          data.sourceTrack.artworkUrl ?? null,
-          data.sourceTrack.durationMs ?? null,
-          normalizeReleaseDate(data.sourceTrack.releaseDate),
-          data.sourceTrack.isExplicit ? 1 : 0,
-          now,
-        ],
-      );
-    } else {
-      await client.query(
-        `INSERT INTO tracks (
+    const trackId = generateTrackId();
+    await client.query(
+      `INSERT INTO tracks (
           id, title, album_name, isrc, artwork_url, duration_ms,
           release_date, is_explicit, source_service, source_url,
           created_at, updated_at
         ) VALUES ($1, $2, $3, $4, $5, $6, $7, $8, $9, $10, $11, $12)`,
-        [
-          trackId,
-          data.sourceTrack.title,
-          data.sourceTrack.albumName ?? null,
-          data.sourceTrack.isrc ?? null,
-          data.sourceTrack.artworkUrl ?? null,
-          data.sourceTrack.durationMs ?? null,
-          normalizeReleaseDate(data.sourceTrack.releaseDate),
-          data.sourceTrack.isExplicit ? 1 : 0,
-          data.sourceTrack.sourceService ?? null,
-          data.sourceTrack.sourceUrl ?? null,
-          now,
-          now,
-        ],
-      );
-    }
+      [
+        trackId,
+        data.sourceTrack.title,
+        data.sourceTrack.albumName ?? null,
+        data.sourceTrack.isrc ?? null,
+        data.sourceTrack.artworkUrl ?? null,
+        data.sourceTrack.durationMs ?? null,
+        normalizeReleaseDate(data.sourceTrack.releaseDate),
+        data.sourceTrack.isExplicit ? 1 : 0,
+        data.sourceTrack.sourceService ?? null,
+        data.sourceTrack.sourceUrl ?? null,
+        now,
+        now,
+      ],
+    );
 
     const artistCredits = await replaceTrackArtistCredits(
       client,
@@ -514,7 +480,7 @@ export async function persistTrackWithLinks(
 
     await upsertServiceLinks(client, "track", trackId, data.links, now);
 
-    const shortId = existingShortId ?? (await mintShortUrl(client, "short_urls", trackId, now));
+    const shortId = await mintShortUrl(client, "short_urls", trackId, now);
 
     await client.query("COMMIT");
     return { trackId, shortId, artistCredits };
@@ -637,6 +603,7 @@ export async function addTrackExternalIds(pool: Pool, trackId: string, records: 
  * @param pool - Postgres connection pool.
  * @param idType - External-id type (`"isrc"`, `"spotify_id"`, ...).
  * @param idValue - Value to look up.
+ * @param albumName - Requested release, if known.
  * @returns The cached track result, or null when no track matches.
  */
 export async function findTrackByExternalId(
@@ -651,7 +618,7 @@ export async function findTrackByExternalId(
     LEFT JOIN service_links sl ON t.id = sl.track_id
     LEFT JOIN short_urls su ON t.id = su.track_id
     WHERE x.id_type = $1 AND x.id_value = $2
-    ORDER BY sl.created_at ASC`,
+    ORDER BY t.created_at, t.id, sl.created_at`,
     [idType, idValue],
   );
 
@@ -786,19 +753,19 @@ export async function loadSharePageResult(pool: Pool, shortId: string): Promise<
  * Returns null when the input is empty.
  *
  * @param rows - Tracks-x-links rows from a track resolution query.
+ * @param albumName - Restrict link aggregation to the selected release.
  * @returns The cached track result, or null.
  */
-export function buildCachedResult(rows: TrackWithLinkRow[]): CachedTrackResult | null {
-  if (rows.length === 0) return null;
-
-  const firstRow = rows[0];
+export function buildCachedResult(rows: TrackWithLinkRow[], albumName?: string): CachedTrackResult | null {
+  const firstRow = selectRelease(rows, albumName);
+  if (!firstRow) return null;
   const track = rowToTrack(firstRow);
   const trackId = firstRow.id;
 
   const links = [
     ...new Map(
       rows
-        .filter((r) => r.url && r.service)
+        .filter((r) => r.id === trackId && r.url && r.service)
         .map((r) => [
           r.service,
           {
