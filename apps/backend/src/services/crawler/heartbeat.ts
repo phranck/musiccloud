@@ -117,7 +117,6 @@ async function runSourceTick(state: CrawlStateRecord): Promise<void> {
       }
       const status = await ingestCandidate(candidate);
       if (status === "ingested") ingested++;
-      else if (status === "skipped") skipped++;
       else errors++;
     }
   } catch (err) {

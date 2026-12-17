@@ -166,7 +166,7 @@ describe("runHeartbeat: successful tick", () => {
   it("includes source-level malformed or duplicate drops in discovered and skipped counters", async () => {
     mockRepo.listDueCrawlState.mockResolvedValueOnce([baseStateRow]);
     (mockSource.fetch as ReturnType<typeof vi.fn>).mockResolvedValueOnce({
-      candidates: [{ kind: "search", title: "Track", artist: "Artist" }],
+      candidates: [{ kind: "url", url: "https://www.deezer.com/track/1" }],
       skipped: 2,
       nextCursor: null,
     });

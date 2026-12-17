@@ -1,5 +1,59 @@
-import { boolean, pgTable, text, timestamp } from "drizzle-orm/pg-core";
+import { boolean, integer, jsonb, pgTable, primaryKey, text, timestamp, uuid } from "drizzle-orm/pg-core";
 import { bytea } from "./column-types.js";
+
+/** One-time import of genre names and their stable MusicBrainz identities. */
+export const genreDirectory = pgTable("genre_directory", {
+  mbid: uuid("mbid").primaryKey(),
+  name: text("name").notNull().unique(),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+/** Published, immutable tile images. Independent of the purgeable artwork cache. */
+export const genreTileImages = pgTable("genre_tile_images", {
+  genreMbid: uuid("genre_mbid")
+    .primaryKey()
+    .references(() => genreDirectory.mbid),
+  jpeg: bytea("jpeg").notNull(),
+  sha256: text("sha256").notNull().unique(),
+  perceptualHash: text("perceptual_hash").notNull().unique(),
+  title: text("title").notNull(),
+  sourceUrl: text("source_url").unique(),
+  creator: text("creator").notNull(),
+  license: text("license").notNull(),
+  licenseUrl: text("license_url"),
+  createdAt: timestamp("created_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+/** Short-lived live radio selections, shared across processes and restarts. */
+export const genreRadioCache = pgTable("genre_radio_cache", {
+  key: text("key").primaryKey(),
+  requested: integer("requested").notNull(),
+  recordings: jsonb("recordings").notNull(),
+  fetchedAt: timestamp("fetched_at", { withTimezone: true }).defaultNow().notNull(),
+});
+
+/** Verified catalogue identities are specific to both the recording and its release. */
+export const genreDeezerMatches = pgTable(
+  "genre_deezer_matches",
+  {
+    recordingMbid: uuid("recording_mbid").notNull(),
+    releaseMbid: uuid("release_mbid").notNull(),
+    destination: jsonb("destination").notNull(),
+    fetchedAt: timestamp("fetched_at", { withTimezone: true }).defaultNow().notNull(),
+  },
+  (table) => [primaryKey({ columns: [table.recordingMbid, table.releaseMbid] })],
+);
+
+/** Edition-specific identity and matching data for live genre results. */
+export const musicbrainzReleases = pgTable("musicbrainz_releases", {
+  releaseMbid: uuid("release_mbid").primaryKey(),
+  releaseGroupMbid: uuid("release_group_mbid").notNull(),
+  primaryType: text("primary_type"),
+  artistMbids: uuid("artist_mbids").array().notNull(),
+  digital: boolean("digital").notNull(),
+  barcode: text("barcode"),
+  fetchedAt: timestamp("fetched_at", { withTimezone: true }).defaultNow().notNull(),
+});
 
 // Permanent cache for artist images (Spotify-backed). Used by genre-search
 // and artist-info to avoid redundant Spotify lookups. Rows never expire,

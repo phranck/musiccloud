@@ -883,6 +883,27 @@
       "when": 1797382265721,
       "tag": "0125_artist_cache_section_complete",
       "breakpoints": true
+    },
+    {
+      "idx": 126,
+      "version": "7",
+      "when": 1797531094679,
+      "tag": "0126_musicbrainz_release_cache",
+      "breakpoints": true
+    },
+    {
+      "idx": 127,
+      "version": "7",
+      "when": 1797531946979,
+      "tag": "0127_genre_catalog_cache",
+      "breakpoints": true
+    },
+    {
+      "idx": 128,
+      "version": "7",
+      "when": 1797534306852,
+      "tag": "0128_genre_directory",
+      "breakpoints": true
     }
   ]
 }

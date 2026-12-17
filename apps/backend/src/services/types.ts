@@ -68,9 +68,7 @@ export interface ExternalIdRecord {
 
 export interface NormalizedTrack {
   isrc?: string;
-  /** MusicBrainz Recording MBID (UUIDv4). Filled by MB adapter; Last.fm
-   *  also exposes one and propagates it. Other adapters leave it
-   *  undefined. Aggregated into `track_external_ids` as idType `mbid`. */
+  /** MusicBrainz Recording MBID (UUIDv4). Filled by the MusicBrainz adapter. Aggregated into `track_external_ids` as idType `mbid`. */
   mbid?: string;
   /** ISWC of the underlying composition (work). Filled when MB returns
    *  work-rels; aggregated into `track_external_ids` as idType `iswc`. */
@@ -171,7 +169,7 @@ export interface ServiceAdapter {
 
 // ─── Genre-search Types ─────────────────────────────────────────────────────
 
-/** Result of a genre-based discovery search, which runs on Last.fm (`genre-search/lastfm-search.ts`). */
+/** Result of a genre-based discovery search, from `genre-search/search.ts`. */
 export interface GenreSearchResult {
   tracks: NormalizedTrack[];
   albums: NormalizedAlbum[];

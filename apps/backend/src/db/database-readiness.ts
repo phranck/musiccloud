@@ -63,6 +63,11 @@ export const MUSICCLOUD_READINESS_TABLES = [
   "album_external_ids",
   "artist_external_ids",
   "artist_images",
+  "genre_directory",
+  "genre_tile_images",
+  "genre_radio_cache",
+  "genre_deezer_matches",
+  "musicbrainz_releases",
   "vinyl_layouts",
   "content_pages",
   "content_page_publications",
@@ -134,6 +139,11 @@ const SPONSORING_WRITE_TABLES = [
  */
 const BANK_CONNECTION_WRITE_TABLES = ["bank_connections", "bank_authorization_states", "bank_account_reads"] as const;
 const RUNTIME_WRITE_TABLES = [
+  "genre_directory",
+  "genre_tile_images",
+  "genre_radio_cache",
+  "genre_deezer_matches",
+  "musicbrainz_releases",
   ...VINYL_WRITE_TABLES,
   ...CONTEXTUAL_EDITORIAL_WRITE_TABLES,
   ...DEVELOPER_API_WRITE_TABLES,

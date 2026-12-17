@@ -53,6 +53,7 @@ const SPOTIFY_HIT = {
   artists: {
     items: [
       {
+        name: "Slowdive",
         images: [{ url: "https://i.scdn.co/image/spotify-img.jpg", width: 640, height: 640 }],
       },
     ],
@@ -102,6 +103,16 @@ describe("getArtistImages — source priority", () => {
     const insertCall = queryMock.mock.calls.find((c) => String(c[0]).includes("INSERT INTO artist_images"));
     expect(insertCall).toBeDefined();
     expect((insertCall![1] as unknown[])[3]).toBe("spotify");
+  });
+
+  it("does not store another artist's Spotify image after a Deezer miss", async () => {
+    fetchWithTimeoutMock
+      .mockResolvedValueOnce(jsonResponse({ data: [] }))
+      .mockResolvedValueOnce(jsonResponse(SPOTIFY_HIT));
+
+    expect((await getArtistImages(["Other artist"])).size).toBe(0);
+    expect(fetchWithTimeoutMock).toHaveBeenCalledTimes(2);
+    expect(queryMock.mock.calls.some(([sql]) => String(sql).includes("INSERT INTO artist_images"))).toBe(false);
   });
 
   it("returns empty map when both sources miss", async () => {

@@ -1,24 +1,10 @@
-/**
- * @file Serves procedurally generated genre artworks.
- *
- * The browse grid references one of these per tile via `artworkUrl`. On a
- * cache hit the JPEG comes straight out of Postgres; on a miss the service
- * pulls the genre's top Last.fm album cover, samples its dominant hue, and
- * synthesises a deterministic atmospheric image (see
- * `services/genre-artwork/generator.ts`). The handler itself is
- * `routes/_shared/genre-artwork-route.ts`, which the CC route shares.
- *
- * Marked immutable in `Cache-Control`: the same (genre, algorithm) pair
- * always produces the same bytes, so browsers and CDNs can hold onto a
- * response indefinitely. The tile URLs carry `GENRE_ARTWORK_VERSION`, so a
- * generator change bumps that one value and every tile is fetched again.
- */
-
-import { ROUTE_TEMPLATES } from "@musiccloud/shared";
+/** Fixed directory illustrations and the legacy procedural artwork endpoint. */
+import { ENDPOINTS, ROUTE_TEMPLATES } from "@musiccloud/shared";
 import type { FastifyInstance } from "fastify";
-import { genreDisplayName } from "../services/genre-artwork/index.js";
-import { getCachedGenreCoverUrl } from "../services/genre-search/browse-grid.js";
-import { getGenreCoverUrl } from "../services/genre-search/lastfm-api.js";
+import { GLOBAL_REQUESTS_PER_MINUTE, MINUTE_WINDOW_MS } from "../lib/infra/rate-limit-policy.js";
+import { genreArtworkCacheControl, genreDisplayName } from "../services/genre-artwork/index.js";
+import { getCachedGenreCoverUrl, getGenreCoverUrl } from "../services/genre-search/browse-grid.js";
+import { getGenreIllustration, ILLUSTRATION_PREFIX } from "../services/genre-search/genre-directory.js";
 import { type GenreArtworkSource, registerGenreArtworkRoute } from "./_shared/genre-artwork-route.js";
 
 /** The commercial family caches its artworks under the bare genre key. */
@@ -27,14 +13,10 @@ const COMMERCIAL_CACHE_KEY_PREFIX = "";
 /**
  * Finds the cover and the display name of a commercial genre artwork.
  *
- * Prefers the cover URL captured when the browse grid was built. The grid build
- * already paid for one Last.fm call per genre, and reusing its result avoids a
- * parallel fan-out of duplicate `tag.getTopAlbums` requests once the browser
- * loads all tiles at once. A fresh Last.fm lookup runs only when the browse
- * cache was never filled, such as for a direct URL hit after a cold restart.
+ * Reuse category images from the directory and look up a recording cover for other keys.
  *
  * @param genreKey - The normalized genre key.
- * @returns The cover URL, `null` when Last.fm has none, and the title-cased key as display name.
+ * @returns The cover URL, `null` when Deezer has none, and the title-cased key as display name.
  */
 async function loadCommercialSource(genreKey: string): Promise<GenreArtworkSource> {
   const coverUrl = getCachedGenreCoverUrl(genreKey) ?? (await getGenreCoverUrl(genreKey));
@@ -47,6 +29,21 @@ async function loadCommercialSource(genreKey: string): Promise<GenreArtworkSourc
  * @param app - The Fastify instance to register the route on.
  */
 export default async function genreArtworkRoutes(app: FastifyInstance) {
+  // A single scroll can load more tiles than the shared 300/minute budget.
+  // Limit only the immutable, indexed image reads separately from generated covers.
+  app.get<{ Params: { id: string } }>(
+    `${ENDPOINTS.v1.genreArtwork(ILLUSTRATION_PREFIX)}:id`,
+    {
+      schema: { hide: true },
+      config: { rateLimit: { max: 3 * GLOBAL_REQUESTS_PER_MINUTE, timeWindow: MINUTE_WINDOW_MS } },
+    },
+    async (request, reply) => {
+      const jpeg = await getGenreIllustration(request.params.id);
+      if (!jpeg) return reply.code(404).send({ error: "NOT_FOUND", message: "Genre illustration not found." });
+      return reply.type("image/jpeg").header("Cache-Control", genreArtworkCacheControl(false)).send(jpeg);
+    },
+  );
+
   registerGenreArtworkRoute(app, {
     path: ROUTE_TEMPLATES.v1.genreArtwork,
     summary: "Procedurally generated genre artwork",
