@@ -10,8 +10,9 @@
  * We treat each video as a track, and every track search pins
  * `videoCategoryId=10` ("Music") so the API does not return unrelated
  * content like tutorials or commentary. The `" official"` suffix on the
- * query string biases the search towards official music videos over covers
- * or reaction uploads.
+ * query string is a search hint only. For a known recording, YouTube Music's
+ * official video attribution and linked artist break ties between compatible
+ * results. Both sources share one batched Data API detail request.
  *
  * `album.ts` owns album discovery through first-party YouTube Music pages
  * with US metadata. It accepts only OLAK5uy_ album playlists and validates
@@ -47,6 +48,7 @@
  * player falls back to other services.
  */
 import { getPlatformLabel, Operation, ResourceKind, Service } from "@musiccloud/shared";
+import { log } from "../../../lib/infra/logger.js";
 import { youtubeVideoId } from "../../../lib/platform/youtube-video.js";
 import { normalizeTitle } from "../../../lib/resolve/normalize";
 import { serviceHttpError, serviceNotFoundError } from "../../../lib/resolve/service-errors";
@@ -63,12 +65,14 @@ import type {
   SearchQuery,
   ServiceAdapter,
 } from "../../types.js";
-import { scoreSearchCandidate, searchText } from "../_shared/confidence.js";
+import { artistIdentityNames } from "../_shared/artists.js";
+import { namesRecording, scoreSearchCandidate, searchText, trackSearchTitles } from "../_shared/confidence.js";
 import { type IsoDurationFormat, parseIsoDurationMs } from "../_shared/duration.js";
 import { requireProviderCollection } from "../_shared/provider-response.js";
 import { pickBestCandidate, rankByArtistName, searchMatchResult } from "../_shared/rank.js";
 import { getYouTubeAlbum, searchYouTubeAlbum } from "./album.js";
 import { youtubeFetch } from "./api.js";
+import { officialVideoIds } from "./music-page.js";
 
 // Matches YouTube channel/artist URLs:
 //   youtube.com/@handle, youtube.com/channel/UCxxxx, music.youtube.com/channel/UCxxxx
@@ -197,6 +201,43 @@ function mapChannelToArtist(channel: YouTubeChannelResource): NormalizedArtist {
   };
 }
 
+async function searchVideoIds(query: SearchQuery): Promise<string[]> {
+  const searchQuery = encodeURIComponent(`${searchText(query)} official`);
+  const response = await youtubeFetch(
+    `/search?part=snippet&type=video&videoCategoryId=10&q=${searchQuery}&maxResults=3`,
+  );
+
+  // A quota or API error throws: answering "not found" would have the
+  // resolver skip YouTube for this track for a month.
+  if (!response.ok) {
+    throw serviceHttpError(Service.YouTube, response.status, ResourceKind.Track, query.title, Operation.Search);
+  }
+
+  const data = await response.json();
+  const items = requireProviderCollection<YouTubeSearchItem>(data.items, Service.YouTube, "video search");
+
+  return items.map((item) => item.id.videoId);
+}
+
+/** Permit presentation labels only, never arbitrary version text inside the parentheses. */
+function officialTrack(query: SearchQuery, track: NormalizedTrack): NormalizedTrack | undefined {
+  const title = track.title
+    .replace(
+      /\s*[([](?:Offizielles|Official)\s+(?:Music\s+)?Video(?:\s*[-\u2013\u2014]\s*Refurbished\s+\d{4})?[)\]]$/i,
+      "",
+    )
+    .trim();
+  // Compare exact credit variants. A guest alone cannot establish the artist.
+  const wantedTitles = trackSearchTitles(query.title).map((name) => name.toLowerCase());
+  if (!trackSearchTitles(title).some((name) => wantedTitles.includes(name.toLowerCase()))) return undefined;
+  const wantedArtists = artistIdentityNames(query.artist)
+    .slice(0, 2)
+    .map((name) => name.toLowerCase());
+  const credited = artistIdentityNames(track.artists[0] ?? "").slice(0, 2);
+  if (!credited.some((name) => wantedArtists.includes(name.toLowerCase()))) return undefined;
+  return { ...track, title };
+}
+
 /**
  * Video/channel provider with separate recording and portrait responsibilities.
  * Video thumbnails never enter recording metadata; channel portraits remain
@@ -245,26 +286,34 @@ export const youtubeAdapter: ServiceAdapter = {
   },
 
   async searchTrack(query: SearchQuery): Promise<MatchResult> {
-    const searchQuery = encodeURIComponent(`${searchText(query)} official`);
-    const response = await youtubeFetch(
-      `/search?part=snippet&type=video&videoCategoryId=10&q=${searchQuery}&maxResults=3`,
-    );
-
-    // A quota or API error throws: answering "not found" would have the
-    // resolver skip YouTube for this track for a month.
-    if (!response.ok) {
-      throw serviceHttpError(Service.YouTube, response.status, ResourceKind.Track, query.title, Operation.Search);
+    const [search, music] = await Promise.allSettled([
+      searchVideoIds(query),
+      namesRecording(query) ? officialVideoIds(query) : new Set<string>(),
+    ]);
+    const official = music.status === "fulfilled" ? music.value : new Set<string>();
+    const searchOrder = search.status === "fulfilled" ? search.value : [];
+    if (search.status === "rejected" && !official.size) throw search.reason;
+    if (music.status === "rejected" && !searchOrder.length) throw music.reason;
+    for (const result of [search, music]) {
+      if (result.status === "rejected") {
+        log.deviation(
+          {
+            component: "YouTube",
+            adapterId: Service.YouTube,
+            errorCode: "MC-API-0004",
+            operation: result === music ? "official_video_search" : "video_search",
+            outcome: "using_other_discovery_source",
+          },
+          result.reason,
+        );
+      }
     }
-
-    const data = await response.json();
-    const items = requireProviderCollection<YouTubeSearchItem>(data.items, Service.YouTube, "video search");
-
-    if (items.length === 0) {
+    const ids = new Set([...searchOrder, ...official]);
+    if (ids.size === 0) {
       return { found: false, confidence: 0, matchMethod: "search" };
     }
 
-    // Fetch full video details (including duration) for the top results
-    const videoIds = items.map((item) => item.id.videoId).join(",");
+    const videoIds = [...ids].join(",");
     const detailsResponse = await youtubeFetch(`/videos?part=snippet,contentDetails&id=${videoIds}`);
     if (!detailsResponse.ok) {
       throw serviceHttpError(Service.YouTube, detailsResponse.status, ResourceKind.Track, videoIds);
@@ -276,15 +325,25 @@ export const youtubeAdapter: ServiceAdapter = {
       "search video details",
     );
 
-    // A free-text score follows the search's ranking, and the details call
-    // does not promise to answer in that order, so each video is scored at
-    // its position in the search result.
-    const searchOrder = items.map((item) => item.id.videoId);
-    const { best, confidence } = pickBestCandidate(videos, (video) => {
-      const position = searchOrder.indexOf(video.id);
-      return scoreSearchCandidate(query, mapVideoToTrack(video), position === -1 ? searchOrder.length : position);
+    const byId = new Map(videos.map((video) => [video.id, video]));
+    // Prefer a confirmed artist upload only between equally good matches.
+    // The normal scorer still owns artist, version and duration checks.
+    const candidates = [...ids].flatMap((id, position) => {
+      const video = byId.get(id);
+      if (!video) return [];
+      const details = mapVideoToTrack(video);
+      const attributed = official.has(id);
+      const track = attributed ? officialTrack(query, details) : details;
+      return track ? [{ track, position, attributed }] : [];
     });
-    return searchMatchResult("track", best && mapVideoToTrack(best), confidence);
+    candidates.sort((a, b) => Number(b.attributed) - Number(a.attributed));
+    const { best, confidence } = pickBestCandidate(candidates, ({ track, position }) =>
+      scoreSearchCandidate(query, track, position),
+    );
+    const match = searchMatchResult("track", best?.track, confidence);
+    if (!match.found && search.status === "rejected") throw search.reason;
+    if (!match.found && music.status === "rejected") throw music.reason;
+    return match;
   },
 
   detectArtistUrl(url: string): string | null {

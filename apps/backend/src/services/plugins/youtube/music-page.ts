@@ -2,14 +2,16 @@
  * @file YouTube Music page parsing.
  *
  * Fetches first-party YouTube Music search and album pages with US metadata,
- * decodes their hydration as data, and extracts album candidates and header
+ * decodes their hydration as data, and extracts video, album and header
  * renderers. No youtubei endpoint, browser cookie, or JavaScript evaluation is
  * involved. The album lookup and ranking that consume this live in `album.ts`.
  */
-import { type Operation, ResourceKind, Service } from "@musiccloud/shared";
+import { Operation, ResourceKind, Service } from "@musiccloud/shared";
 import { fetchWithTimeout } from "../../../lib/infra/fetch";
 import { UpstreamUnavailableError } from "../../../lib/infra/upstream-unavailable";
 import { serviceHttpError } from "../../../lib/resolve/service-errors";
+import type { SearchQuery } from "../../types.js";
+import { searchText } from "../_shared/confidence.js";
 import { readProviderHtml } from "../_shared/provider-response.js";
 import { SCRAPER_USER_AGENT } from "../_shared/user-agent.js";
 
@@ -27,6 +29,10 @@ type JsonObject = Record<string, unknown>;
 interface TextRun {
   text?: string;
   navigationEndpoint?: {
+    watchEndpoint?: {
+      videoId?: string;
+      watchEndpointMusicSupportedConfigs?: { watchEndpointMusicConfig?: { musicVideoType?: string } };
+    };
     browseEndpoint?: {
       browseEndpointContextSupportedConfigs?: {
         browseEndpointContextMusicConfig?: { pageType?: string };
@@ -140,19 +146,25 @@ export function parseHydration(html: string, path: "search" | "browse"): unknown
  * Fetches a YouTube Music page with a US English request and checks that it is an HTML document.
  *
  * @param url - Page URL.
- * @param id - Album id or query named in an HTTP error.
+ * @param id - Album id or search query named in an HTTP error.
  * @param operation - Operation named in errors.
+ * @param kind - Album or recording being requested.
  * @returns The page HTML.
  * @throws {Error} For a non-OK status or a non-HTML body.
  */
-export async function fetchMusicPage(url: string, id: string, operation: Operation): Promise<string> {
+export async function fetchMusicPage(
+  url: string,
+  id: string,
+  operation: Operation,
+  kind: ResourceKind = ResourceKind.Album,
+): Promise<string> {
   const response = await fetchWithTimeout(
     url,
     { headers: { "User-Agent": SCRAPER_USER_AGENT, "Accept-Language": "en-US,en;q=0.9" } },
     5000,
   );
-  if (!response.ok) throw serviceHttpError(Service.YouTube, response.status, ResourceKind.Album, id, operation);
-  return readProviderHtml(response, Service.YouTube, `YouTube Music album ${operation}`);
+  if (!response.ok) throw serviceHttpError(Service.YouTube, response.status, kind, id, operation);
+  return readProviderHtml(response, Service.YouTube, `YouTube Music ${kind} ${operation}`);
 }
 
 /**
@@ -264,4 +276,41 @@ export function requireSearchRoot(data: unknown): void {
   if (!hasResultContents) {
     throw new UpstreamUnavailableError("youtube", "YouTube Music search document lacks its result collections");
   }
+}
+
+/**
+ * Read only the title's own watch endpoint. Related videos, playlist actions,
+ * user uploads and plain-text artist claims do not identify an official video.
+ */
+export async function officialVideoIds(query: SearchQuery): Promise<Set<string>> {
+  const html = await fetchMusicPage(
+    `https://music.youtube.com/search?q=${encodeURIComponent(searchText(query))}&gl=US&hl=en`,
+    query.title,
+    Operation.Search,
+    ResourceKind.Track,
+  );
+  const data = parseHydration(html, "search");
+  requireSearchRoot(data);
+  const ids = new Set<string>();
+  visitObjects(data, (object) => {
+    const item = object.musicCardShelfRenderer ?? object.musicResponsiveListItemRenderer;
+    if (!isObject(item)) return;
+    const renderer = item as Renderer;
+    const title = textRuns(
+      renderer.title ?? renderer.flexColumns?.[0]?.musicResponsiveListItemFlexColumnRenderer?.text,
+    )[0];
+    const endpoint = title?.navigationEndpoint?.watchEndpoint;
+    if (
+      endpoint?.watchEndpointMusicSupportedConfigs?.watchEndpointMusicConfig?.musicVideoType !== "MUSIC_VIDEO_TYPE_OMV"
+    )
+      return;
+    const subtitle = renderer.subtitle ?? renderer.flexColumns?.[1]?.musicResponsiveListItemFlexColumnRenderer?.text;
+    if (
+      title?.text?.trim().toLowerCase() !== query.title.trim().toLowerCase() ||
+      artistNames(subtitle)[0]?.toLowerCase() !== query.artist.trim().toLowerCase()
+    )
+      return;
+    if (typeof endpoint.videoId === "string" && /^[a-zA-Z0-9_-]{11}$/.test(endpoint.videoId)) ids.add(endpoint.videoId);
+  });
+  return ids;
 }
