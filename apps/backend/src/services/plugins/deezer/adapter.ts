@@ -367,7 +367,7 @@ export const deezerAdapter = {
 
   /**
    * Multi-result search returning ranked candidates for the
-   * disambiguation flow. Mirrors the Spotify implementation: ranks via
+   * disambiguation flow. Ranks via
    * the shared `scoreCatalogueTrackCandidate`, returns up to `MAX_CANDIDATES`
    * filtered by `CANDIDATE_MIN_CONFIDENCE` so the UI never receives a
    * candidate it would render as confidently-wrong.

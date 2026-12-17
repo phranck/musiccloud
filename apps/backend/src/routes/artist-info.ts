@@ -4,7 +4,7 @@
  * Registered unauthenticated in `server.ts`. Consumed by the artist card
  * React island on share pages and the artist detail pages.
  *
- * Upstream data (Deezer top tracks, a profile from Spotify, Deezer,
+ * Upstream data (Deezer top tracks, a profile from Deezer,
  * MusicBrainz and Wikipedia, Bandsintown + Ticketmaster events) is gathered in
  * `services/artist-info.ts`; this route is the caching and enrichment layer
  * around it.
@@ -21,10 +21,10 @@
  * | `events`    | 24 h | Tour dates can add, reschedule, or cancel daily   |
  *
  * Having one TTL per section means a daily event refresh does not burn
- * the Spotify and MusicBrainz rate budget that the profile refresh sits
+ * the MusicBrainz rate budget that the profile refresh sits
  * on. When any section is stale, only that section is refetched; the
  * fresh sections are reused from cache. A profile or a top-track list fetched
- * before the artist name match of the Deezer and Spotify sources also counts
+ * before the artist name match fix also counts
  * as stale (see `isArtistInfoSectionStale` in `services/artist-info-cache.ts`).
  *
  * ## Cache key normalization
@@ -81,12 +81,12 @@ import { sendRateLimitError } from "../lib/infra/rate-limit-response.js";
 import { apiRateLimiter, isInternalRequest } from "../lib/infra/rate-limiter.js";
 import { stripYouTubeTopicSuffix } from "../lib/youtube-topic.js";
 import { buildCodeSamples } from "../schemas/openapi-code-samples.js";
-import { sanitizeArtistProfile } from "../services/artist-bio-sanitizer.js";
 import {
   ArtistInfoSection,
   artistInfoRefreshCoordinator,
   isArtistInfoSectionStale,
 } from "../services/artist-info-cache.js";
+import { canReuseArtistProfile } from "../services/artist-profile-policy.js";
 
 /**
  * Above this total handler time a structured `request.log.info` breadcrumb is
@@ -211,7 +211,8 @@ export default async function artistInfoRoutes(app: FastifyInstance) {
       const now = Date.now();
 
       let topTracks = cached?.topTracks ?? [];
-      let profile = sanitizeArtistProfile(cached?.profile ?? null);
+      let profile =
+        cached?.profile && canReuseArtistProfile(cached.profile, cached.profileProviders) ? cached.profile : null;
       let events = cached?.events ?? [];
       const explicitProfileRefresh = query.refresh === "profile";
       const refreshInput = {
@@ -222,7 +223,9 @@ export default async function artistInfoRoutes(app: FastifyInstance) {
         startedAt: now,
       };
       const hasTracks = Boolean(cached && cached.tracksUpdatedAt > 0);
-      const hasProfile = Boolean(cached && cached.profileUpdatedAt > 0);
+      const hasProfile = Boolean(
+        cached && cached.profileUpdatedAt > 0 && (cached.profile === null || profile !== null),
+      );
       const hasEvents = Boolean(cached && cached.eventsUpdatedAt > 0);
       const staleTracks =
         hasTracks &&

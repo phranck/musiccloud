@@ -2,9 +2,9 @@
 
 ## What this is
 
-`apps/backend/src/services/artist-composition/` builds one artist record out of several sources: Spotify, Deezer, MusicBrainz and Wikipedia. A mapper in `services/artist-info.ts` turns that record into the public `ArtistProfile` shape from `@musiccloud/shared`.
+`apps/backend/src/services/artist-composition/` builds one artist record out of several sources: Deezer, MusicBrainz and Wikipedia. A mapper in `services/artist-info.ts` turns that record into the public `ArtistProfile` shape from `@musiccloud/shared`.
 
-No source is a hard dependency. A source that fails leaves its fields empty and the profile is still served. The merge strategy is declarative, so a new source is a strategy entry and not a refactor.
+Deezer identifies the artist. A failure at MusicBrainz or Wikipedia leaves the other fields available. Spotify provides no profile data or pictures.
 
 ## The pieces
 
@@ -12,9 +12,8 @@ No source is a hard dependency. A source that fails leaves its fields empty and 
 artist-composition/
 ├── types.ts        # CanonicalArtist and ArtistPartial (with its __source tag)
 ├── strategy.ts     # ARTIST_MERGE_STRATEGY: the source order per field
-├── merge.ts        # mergeArtistPartials and pickSourceForField
+├── merge.ts        # mergeArtistPartials
 └── sources/
-    ├── spotify-source.ts       # picture and genres, found by name
     ├── deezer-source.ts        # picture, fans, top tracks, similar artists, found by name
     ├── musicbrainz-source.ts   # genres, found through the Deezer artist's Wikidata item
     └── wikipedia-source.ts     # biography, found through the Deezer artist's Wikidata item
@@ -32,8 +31,8 @@ artist-composition/
 
 | Field | Sources, preferred first |
 |---|---|
-| `imageUrl` | Deezer, Spotify |
-| `genres` | Spotify, MusicBrainz |
+| `imageUrl` | Deezer |
+| `genres` | MusicBrainz |
 | `followers` | Deezer |
 | `bioSummary`, `bioUrl` | Wikipedia |
 | `similarArtists` | Deezer |
@@ -43,7 +42,9 @@ artist-composition/
 
 `mergeArtistPartials(partials, strategy, name)` returns the `CanonicalArtist`. For each field it takes the value of the first source in the list whose partial has one. `null`, `undefined` and an empty array count as missing, so the next source gets its turn.
 
-`pickSourceForField(partials, strategy, field)` returns which source supplied a field. The profile uses it to list its providers and to tag the cached artist picture with its source.
+Each commercial profile field has one source in `ARTIST_PROFILE_FIELD_SOURCES` in `@musiccloud/shared`. The backend and artist card both use `artistProfileProviders(profile)` to credit populated fields. This also applies after a partial refresh. Adding a second source for a field would require storing and exposing the actual winner.
+
+Profiles with historical Spotify or Last.fm credits, unknown provenance, or a Spotify image must be fetched again before display. The same check prevents an incomplete refresh from copying these values. The separate permanent image cache uses only Deezer pictures and replaces retired sources on a successful lookup.
 
 ### sources/
 
@@ -51,7 +52,7 @@ A source returns its `ArtistPartial`, or `null` when it knows nothing about the 
 
 ## How the profile is composed
 
-`fetchArtistProfileSnapshot` in `services/artist-info.ts` asks Spotify and Deezer by artist name. The other two sources follow the Deezer artist, so the genres and the biography describe the artist whose picture and songs the profile shows, and not another artist of the same name.
+`fetchArtistProfileSnapshot` in `services/artist-info.ts` asks Deezer by artist name. The other two sources follow the Deezer artist, so the genres and the biography describe the artist whose picture and songs the profile shows, and not another artist of the same name.
 
 1. Deezer answers with its artist id.
 2. `findWikidataArtistItem` searches Wikidata for the item that records this Deezer artist id (`haswbstatement:P2722=<id>`).
@@ -64,7 +65,7 @@ An artist without a Wikidata item for its Deezer id, or without an English artic
 
 ## When a source fails
 
-`settleSources` waits for all sources and names the ones that failed. A failed source makes a profile incomplete only when it leaves a field empty that it supplies. The snapshot lists those fields as `unansweredFields`. Spotify failing leaves nothing unanswered when Deezer has the picture and MusicBrainz the genres, so that profile is complete.
+`settleSources` waits for all sources and names the ones that failed. A failed source makes a profile incomplete only when it leaves a field empty that it supplies. The snapshot lists those fields as `unansweredFields`. If MusicBrainz fails, the genres remain unanswered even when Deezer and Wikipedia succeed.
 
 `services/artist-info-cache.ts` stores every fetch with its time and with a flag that says whether it is complete (`profile_complete`, `tracks_complete` and `events_complete` in `artist_cache`). A complete section is fetched again after its TTL, an incomplete one after 15 minutes.
 
@@ -82,10 +83,10 @@ A cold artist column waits for the profile, so each Wikidata request gives up af
 
 ## Adding a source
 
-1. Add the name to `ArtistSource` in `types.ts`, and to `ARTIST_PROFILE_PROVIDERS` in `packages/shared/src/artist-profile-cache.ts` when it can supply a shown field.
+1. Register the source in `ARTIST_PROFILE_PROVIDERS` and map its fields in `ARTIST_PROFILE_FIELD_SOURCES` in `packages/shared/src/artist-profile-cache.ts`.
 2. Put the requests into `services/plugins/<source>/`.
 3. Create `services/artist-composition/sources/<source>-source.ts`, which returns a partial tagged with the source.
-4. Add the source to `ARTIST_MERGE_STRATEGY` for the fields it supplies. Its position is its priority.
+4. Use the shared mapping in `ARTIST_MERGE_STRATEGY` for the fields it supplies.
 5. Add the source to the list `fetchArtistProfileSnapshot` passes to `settleSources`.
 
 `merge.ts` does not change.

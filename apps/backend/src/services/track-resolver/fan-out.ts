@@ -16,7 +16,8 @@ import { IDENTIFIER_MATCH_CONFIDENCE, LINK_QUALITY_THRESHOLD, SEARCH_FALLBACK_CO
 import { RESOLVE_RESPONSE_DEADLINE_MS, settleWithinDeadline } from "../fan-out-deadline.js";
 import { getActiveAdapters } from "../index.js";
 import { isTrackSearchFallbackMatch, recordingSearchQuery } from "../plugins/_shared/track-search-query.js";
-import { collectSettledLinks } from "../resolved-links.js";
+import { canSupplyMetadata } from "../plugins/discovery.js";
+import { collectSettledLinks, sourceLink } from "../resolved-links.js";
 import { releaseConflict } from "../track-release.js";
 import type { MatchResult, NormalizedTrack, ServiceAdapter } from "../types.js";
 import { normalizeTrackLinks } from "./completion.js";
@@ -244,13 +245,10 @@ export function resolvedTrackLink(
   confidence: number,
   matchMethod: MatchMethod,
 ): ResolvedLink {
+  const link = sourceLink(adapter, track, { confidence, matchMethod });
+  if (!canSupplyMetadata(adapter) && matchMethod !== "source") return link;
   return {
-    service: adapter.id,
-    displayName: adapter.displayName,
-    url: track.webUrl,
-    confidence,
-    matchMethod,
-    externalId: track.sourceId,
+    ...link,
     previewUrl: track.previewUrl,
     artworkUrl: pickRecordingArtworkUrl(undefined, [{ service: adapter.id, artworkUrl: track.artworkUrl }]),
     isrc: track.isrc,

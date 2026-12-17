@@ -1,12 +1,12 @@
+import type { ArtistProfile } from "./api.js";
+
 export const ARTIST_PROFILE_TTL_MS = 183 * 24 * 60 * 60 * 1_000;
 
 /**
  * Every source that can have contributed a field to a stored artist profile,
  * in the order they are listed wherever providers are shown.
  *
- * `spotify`, `deezer`, `musicbrainz` and `wikipedia` are the sources a profile
- * is composed from. `lastfm` contributes to no new profile and stays listed
- * because stored profiles name it.
+ * Spotify and Last.fm remain recognizable for historical cache audits only.
  */
 export const ARTIST_PROFILE_PROVIDERS = ["spotify", "deezer", "musicbrainz", "wikipedia", "lastfm"] as const;
 
@@ -21,6 +21,39 @@ export type ArtistProfileProvider = (typeof ARTIST_PROFILE_PROVIDERS)[number];
  */
 export function isArtistProfileProvider(value: string): value is ArtistProfileProvider {
   return (ARTIST_PROFILE_PROVIDERS as readonly string[]).includes(value);
+}
+
+/**
+ * Each commercial profile field has exactly one source. The backend uses
+ * this mapping to compose profiles and the artist card uses it for credits.
+ * The biography and its article URL always come from the same answer.
+ */
+export const ARTIST_PROFILE_FIELD_SOURCES = {
+  imageUrl: "deezer",
+  followers: "deezer",
+  similarArtists: "deezer",
+  genres: "musicbrainz",
+  bioSummary: "wikipedia",
+} as const satisfies Partial<Record<keyof ArtistProfile, ArtistProfileProvider>>;
+
+export type ArtistProfileField = keyof typeof ARTIST_PROFILE_FIELD_SOURCES;
+export type CommercialArtistProfileProvider = (typeof ARTIST_PROFILE_FIELD_SOURCES)[ArtistProfileField];
+
+/** Fields with visible data count towards attribution, including a fan count of zero. */
+export function hasArtistProfileValue(profile: ArtistProfile, field: ArtistProfileField): boolean {
+  const value = profile[field];
+  if (typeof value === "string") return value.trim().length > 0;
+  if (Array.isArray(value)) return value.length > 0;
+  return value != null;
+}
+
+/** Unique sources of the commercial profile's populated fields, in display order. */
+export function artistProfileProviders(profile: ArtistProfile): CommercialArtistProfileProvider[] {
+  const providers = new Set<CommercialArtistProfileProvider>();
+  for (const field of Object.keys(ARTIST_PROFILE_FIELD_SOURCES) as ArtistProfileField[]) {
+    if (hasArtistProfileValue(profile, field)) providers.add(ARTIST_PROFILE_FIELD_SOURCES[field]);
+  }
+  return [...providers];
 }
 
 export type ArtistProfileRefreshOutcome = "refreshing" | "succeeded" | "failed";

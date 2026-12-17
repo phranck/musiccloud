@@ -51,23 +51,3 @@ export function mergeArtistPartials(
     topTracks: pick("topTracks") ?? (arrayDefault("topTracks") as CanonicalArtist["topTracks"]),
   };
 }
-
-// Companion to mergeArtistPartials: returns which source supplied a given
-// field, applying the same strategy + missing-detection rules. Useful for
-// provenance writes (e.g., "tag the cached image with the source that
-// produced it") without round-tripping through merge again.
-export function pickSourceForField(
-  partials: Array<ArtistPartial | null>,
-  strategy: Record<keyof CanonicalArtist, ArtistSource[]>,
-  field: keyof CanonicalArtist,
-): ArtistSource | null {
-  const bySource = new Map<ArtistSource, ArtistPartial>();
-  for (const partial of partials) {
-    if (partial !== null) bySource.set(partial.__source, partial);
-  }
-  for (const source of strategy[field]) {
-    const value = bySource.get(source)?.[field];
-    if (!isMissing(value)) return source;
-  }
-  return null;
-}

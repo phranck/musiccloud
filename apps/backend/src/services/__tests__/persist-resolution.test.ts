@@ -78,6 +78,20 @@ describe("persistResolution", () => {
     expect(mocks.repo.addTrackExternalIds).toHaveBeenCalledWith("stored-track", externalIds);
   });
 
+  it("stores a borrowed preview only for its actual provider on a Spotify resolve", async () => {
+    const result = resolution();
+    const url = "https://example.test/deezer-preview";
+    result.links[0].previewUrl = url;
+    result.sourceTrack.previewUrl = url;
+    const persisted = await persistResolution(result);
+    expect(persisted.refreshedPreviewUrl).toBe(url);
+    expect(mocks.repo.upsertTrackPreview).toHaveBeenCalledOnce();
+    expect(mocks.repo.upsertTrackPreview).toHaveBeenCalledWith(
+      "new-track",
+      expect.objectContaining({ service: "deezer", url }),
+    );
+  });
+
   it("persists a fresh resolve in full", async () => {
     const persisted = await persistResolution(resolution());
 

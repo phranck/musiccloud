@@ -5,6 +5,7 @@
  */
 
 import { log } from "../../../lib/infra/logger.js";
+import { isSpotifyArtworkUrl } from "../../artwork.js";
 import { MATCH_MIN_CONFIDENCE } from "../../constants.js";
 import { rankDeezerArtistSearch } from "./artist-search.js";
 
@@ -47,7 +48,7 @@ export function pickDeezerArtistImage(hit: {
 }): string | null {
   const candidates = [hit.picture_xl, hit.picture_big, hit.picture_medium];
   for (const url of candidates) {
-    if (url && !isDeezerSilhouette(url)) return url;
+    if (url && !isDeezerSilhouette(url) && !isSpotifyArtworkUrl(url)) return url;
   }
   return null;
 }
@@ -81,7 +82,7 @@ export async function fetchDeezerArtistImage(name: string): Promise<string | nul
         component: "ImageCache",
         errorCode: "MC-API-0001",
         operation: "deezer_artist_image",
-        outcome: "spotify_lookup",
+        outcome: "omitted",
       },
       error instanceof Error ? error.name : "provider_error",
     );

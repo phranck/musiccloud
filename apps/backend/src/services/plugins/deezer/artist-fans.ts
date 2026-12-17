@@ -1,6 +1,5 @@
 /**
- * Fan count lookup for Deezer artists. Surrogate for Spotify
- * `artist.followers` after the Feb-2026 Web API removal.
+ * Fan count lookup for Deezer artists.
  *
  * Kept as a standalone module so the artist-info pipeline can import
  * it without dragging the full Deezer adapter (which pulls in shared

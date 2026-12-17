@@ -19,3 +19,36 @@ describe("typed English frontend copy", () => {
     expect(artistCopy.statusError("MC-API-0001")).toBe("ARTIST DATA ERROR MC-API-0001");
   });
 });
+
+describe("Share Page attribution", () => {
+  const profile = {
+    imageUrl: null,
+    genres: [],
+    popularity: null,
+    followers: 0,
+    bioSummary: null,
+    bioUrl: null,
+    scrobbles: null,
+    similarArtists: [],
+  };
+
+  it("credits only providers with a displayed field, counting zero fans as data", () => {
+    expect(artistCopy.profileProvidedBy(profile)).toBe("Artist data provided by Deezer");
+    expect(artistCopy.profileProvidedBy({ ...profile, genres: ["rock"], bioSummary: "Bio" })).toBe(
+      "Artist data provided by Deezer, MusicBrainz & Wikipedia",
+    );
+    expect(artistCopy.profileProvidedBy({ ...profile, followers: null, genres: ["rock"] })).toBe(
+      "Artist data provided by MusicBrainz",
+    );
+    expect(artistCopy.profileProvidedBy(null)).toBe("");
+  });
+
+  it("credits the sources of the events left after merging and limiting", () => {
+    const event = { source: "ticketmaster" } as const;
+    expect(artistCopy.eventsProvidedBy([event, event])).toBe("Event data provided by Ticketmaster");
+    expect(artistCopy.eventsProvidedBy([event, { source: "bandsintown" }])).toBe(
+      "Event data provided by Bandsintown & Ticketmaster",
+    );
+    expect(artistCopy.eventsProvidedBy([])).toBe("");
+  });
+});

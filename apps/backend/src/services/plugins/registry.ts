@@ -92,13 +92,13 @@ import { youtubePlugin } from "./youtube/index.js";
  * added by appending to this array (after creating the plugin directory
  * and its `<svc>Plugin` barrel).
  *
- * `getActiveAdapters` preserves this order for sequential text discovery.
+ * `getActiveAdapters` preserves this order. Text discovery uses the subset
+ * returned by getDiscoveryAdapters in discovery.ts.
  * Deezer leads because its keyless metadata supplies identifiers and previews
  * that the subsequent cross-service resolve can reuse.
  *
  * Once a source recording is known, track matching fans out to all active
- * targets in parallel. Spotify participates alongside the other targets; its
- * position here does not make it a deferred ISRC retry. URL detection instead
+ * targets in parallel. Spotify only resolves explicit URLs and destinations. URL detection instead
  * follows each adapter's detector, with non-overlap checked by classification
  * tests. Keep ordering here rather than copying it into callers or docs.
  */

@@ -246,7 +246,7 @@ export async function respondToResolveRequest(
     // Flow 0.5: structured search (`title:`/`artist:`/`album:`). Routes
     // through the existing `resolveTextSearchWithDisambiguation` flow with
     // a parsed `SearchQuery` so adapters can use field operators where
-    // supported (Spotify, Deezer, MusicBrainz). Disambiguation is returned
+    // supported (Deezer, MusicBrainz). Disambiguation is returned
     // as the standard discriminated-union response.
     if (query && isStructuredSearchQuery(query)) {
       const parsed = parseStructuredQueryOrReply(query, reply);

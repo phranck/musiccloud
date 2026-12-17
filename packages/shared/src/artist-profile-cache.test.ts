@@ -2,6 +2,7 @@ import { describe, expect, it } from "vitest";
 import {
   ARTIST_PROFILE_TTL_MS,
   type ArtistProfileManualRefreshSummary,
+  artistProfileProviders,
   classifyArtistProfileCacheStatus,
 } from "./artist-profile-cache.js";
 
@@ -129,5 +130,40 @@ describe("classifyArtistProfileCacheStatus", () => {
         NOW,
       ).ageMs,
     ).toBe(0);
+  });
+});
+
+describe("artistProfileProviders", () => {
+  const empty = {
+    imageUrl: null,
+    genres: [],
+    popularity: null,
+    followers: null,
+    bioSummary: null,
+    bioUrl: null,
+    scrobbles: null,
+    similarArtists: [],
+  };
+
+  it("credits only populated commercial fields and counts zero fans as data", () => {
+    expect(artistProfileProviders({ ...empty, bioSummary: "  " })).toEqual([]);
+    expect(artistProfileProviders({ ...empty, followers: 0 })).toEqual(["deezer"]);
+    expect(artistProfileProviders({ ...empty, genres: ["House"], bioSummary: "Bio" })).toEqual([
+      "musicbrainz",
+      "wikipedia",
+    ]);
+  });
+
+  it("deduplicates contributors in display order", () => {
+    expect(
+      artistProfileProviders({
+        ...empty,
+        imageUrl: "https://cdn.test/face",
+        followers: 20,
+        similarArtists: ["Artist"],
+        genres: ["House"],
+        bioSummary: "Bio",
+      }),
+    ).toEqual(["deezer", "musicbrainz", "wikipedia"]);
   });
 });

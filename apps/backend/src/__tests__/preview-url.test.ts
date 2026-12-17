@@ -17,16 +17,31 @@ describe("preview-url", () => {
   it("prefers usable Deezer audio without selecting an expired signed candidate", () => {
     expect(
       pickPreferredPreview([
-        { service: "spotify", previewUrl: alternative },
+        { service: "tidal", previewUrl: alternative },
         { service: "deezer", previewUrl: fresh },
       ]),
     ).toBe(fresh);
     expect(
       pickPreferredPreview([
         { service: "deezer", previewUrl: expired },
-        { service: "spotify", previewUrl: alternative },
+        { service: "tidal", previewUrl: alternative },
       ]),
     ).toBe(alternative);
+  });
+
+  it("skips Spotify previews before choosing a fallback", () => {
+    const spotify = { service: "spotify", previewUrl: "https://p.scdn.co/preview.mp3" };
+    expect(pickPreferredPreview([], spotify.previewUrl)).toBeUndefined();
+    expect(
+      pickPreferredPreview([{ service: "tidal", previewUrl: "//audio.SPOTIFYCDN.com.:443/clip.mp3" }]),
+    ).toBeUndefined();
+    expect(pickPreferredPreview([{ service: "spotify", previewUrl: fresh }])).toBe(fresh);
+    const apple = "https://audio-ssl.itunes.apple.com/clip.m4a";
+    expect(pickPreferredPreview([{ service: "spotify", previewUrl: apple }])).toBe(apple);
+    const unrelated = "https://notscdn.co/clip?url=https://p.scdn.co/clip";
+    expect(pickPreferredPreview([], unrelated)).toBe(unrelated);
+    expect(preferredPreviewCandidate([spotify])).toBeUndefined();
+    expect(pickPreferredPreview([spotify], alternative)).toBe(alternative);
   });
 
   it("keeps a usable stored fallback and drops an expired one", () => {
@@ -37,7 +52,7 @@ describe("preview-url", () => {
   });
 
   it("returns the winning candidate itself, so its service can be stored", () => {
-    const source = { service: "spotify", previewUrl: alternative };
+    const source = { service: "tidal", previewUrl: alternative };
     const deezerLink = { service: "deezer", previewUrl: fresh };
     expect(preferredPreviewCandidate([source, deezerLink])).toBe(deezerLink);
     expect(preferredPreviewCandidate([{ service: undefined, previewUrl: alternative }, { service: "deezer" }])).toEqual(

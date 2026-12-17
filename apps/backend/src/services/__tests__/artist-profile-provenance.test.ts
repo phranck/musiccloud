@@ -11,11 +11,6 @@ describe("artist profile provenance", () => {
   it("records only providers that contribute selected usable profile fields", () => {
     const partials: ArtistPartial[] = [
       {
-        __source: "spotify",
-        imageUrl: "https://spotify.test/image.jpg",
-        genres: ["electronic"],
-      },
-      {
         __source: "deezer",
         imageUrl: "https://deezer.test/image.jpg",
         followers: 420,
@@ -35,29 +30,22 @@ describe("artist profile provenance", () => {
 
     expect(snapshot?.profile).toMatchObject({
       imageUrl: "https://deezer.test/image.jpg",
-      genres: ["electronic"],
+      genres: ["house"],
       followers: 420,
       bioSummary: "A useful biography",
       bioUrl: "https://en.wikipedia.org/wiki/Artist_One",
     });
-    expect(snapshot?.providers).toEqual(["spotify", "deezer", "wikipedia"]);
+    expect(snapshot?.providers).toEqual(["deezer", "musicbrainz", "wikipedia"]);
   });
 
-  it("names MusicBrainz when Spotify has no genres", () => {
-    const partials: ArtistPartial[] = [
-      { __source: "spotify", imageUrl: "https://spotify.test/image.jpg", genres: [] },
-      { __source: "musicbrainz", genres: ["house"] },
-    ];
-
-    expect(composeArtistProfileSnapshot(partials, "Artist One")?.providers).toEqual(["spotify", "musicbrainz"]);
+  it("credits only MusicBrainz for a profile with genres alone", () => {
+    expect(
+      composeArtistProfileSnapshot([{ __source: "musicbrainz", genres: ["house"] }], "Artist One")?.providers,
+    ).toEqual(["musicbrainz"]);
   });
 
   it("omits available providers that do not win any profile field", () => {
     const partials: ArtistPartial[] = [
-      {
-        __source: "spotify",
-        imageUrl: "https://spotify.test/image.jpg",
-      },
       {
         __source: "deezer",
         imageUrl: "https://deezer.test/image.jpg",
@@ -100,11 +88,9 @@ describe("unanswered profile fields", () => {
   it("names the empty fields a failed source supplies", () => {
     const partials: Array<ArtistPartial | null> = [null, { __source: "deezer", followers: 420 }, null, null];
 
-    expect(composeArtistProfileSnapshot(partials, "Artist One", ["spotify", "wikipedia"])?.unansweredFields).toEqual([
-      "imageUrl",
-      "genres",
-      "bioSummary",
-    ]);
+    expect(
+      composeArtistProfileSnapshot(partials, "Artist One", ["musicbrainz", "wikipedia"])?.unansweredFields,
+    ).toEqual(["genres", "bioSummary"]);
   });
 
   it("names no field a source filled or whose sources all answered", () => {
@@ -115,22 +101,22 @@ describe("unanswered profile fields", () => {
       null,
     ];
 
-    expect(composeArtistProfileSnapshot(partials, "Artist One", ["spotify"])?.unansweredFields).toEqual([]);
+    expect(composeArtistProfileSnapshot(partials, "Artist One", [])?.unansweredFields).toEqual([]);
   });
 
   /** A profile as an earlier fetch stored it, every field filled. */
   const STORED_PROFILE: ArtistProfile = {
     imageUrl: "https://stored.test/image.jpg",
     genres: ["stored genre"],
-    popularity: 40,
+    popularity: null,
     followers: 100,
     bioSummary: "The stored biography",
     bioUrl: "https://en.wikipedia.org/wiki/Stored",
-    scrobbles: 9000,
+    scrobbles: null,
     similarArtists: ["Stored Neighbor"],
   };
 
-  /** A fetch in which Deezer and Wikipedia answered, MusicBrainz had no genres and Spotify failed. */
+  /** A fetch in which Deezer and Wikipedia answered, MusicBrainz failed. */
   const FETCHED: ArtistProfileSnapshot = {
     profile: {
       imageUrl: "https://deezer.test/image.jpg",
@@ -147,17 +133,27 @@ describe("unanswered profile fields", () => {
   };
 
   it("fills an unanswered field from the stored profile and keeps every answered one as fetched", () => {
-    const filled = fillUnansweredProfileFields(FETCHED, { profile: STORED_PROFILE, providers: ["lastfm"] });
+    const filled = fillUnansweredProfileFields(FETCHED, {
+      profile: STORED_PROFILE,
+      providers: ["deezer", "musicbrainz", "wikipedia"],
+    });
 
     expect(filled.profile).toEqual({ ...FETCHED.profile, genres: ["stored genre"] });
-    expect(filled.providers).toEqual(["deezer", "lastfm"]);
+    expect(filled.providers).toEqual(["deezer", "musicbrainz"]);
     expect(filled.unansweredFields).toEqual(["genres"]);
+  });
+
+  it("cannot restore genres from mixed Spotify profiles or rows without provenance", () => {
+    expect(
+      fillUnansweredProfileFields(FETCHED, { profile: STORED_PROFILE, providers: ["deezer", "spotify", "wikipedia"] }),
+    ).toBe(FETCHED);
+    expect(fillUnansweredProfileFields(FETCHED, { profile: STORED_PROFILE, providers: [] })).toBe(FETCHED);
   });
 
   it("takes the article address from the profile the biography comes from", () => {
     const filled = fillUnansweredProfileFields(
       { ...FETCHED, unansweredFields: ["bioSummary"] },
-      { profile: STORED_PROFILE, providers: ["wikipedia"] },
+      { profile: STORED_PROFILE, providers: ["deezer", "musicbrainz", "wikipedia"] },
     );
 
     expect(filled.profile.bioSummary).toBe("The stored biography");
@@ -165,7 +161,7 @@ describe("unanswered profile fields", () => {
   });
 
   it("returns the fetched snapshot when the stored profile has nothing for the unanswered fields", () => {
-    const stored = { profile: { ...STORED_PROFILE, genres: [] }, providers: ["lastfm" as const] };
+    const stored = { profile: { ...STORED_PROFILE, genres: [] }, providers: ["deezer" as const, "wikipedia" as const] };
 
     expect(fillUnansweredProfileFields(FETCHED, stored)).toBe(FETCHED);
     expect(fillUnansweredProfileFields(FETCHED, null)).toBe(FETCHED);

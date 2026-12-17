@@ -41,24 +41,6 @@ function jsonResponse(body: unknown, status = 200): Response {
 
 // Canonical fixtures used by the URL-routed mock dispatcher below.
 
-const SPOTIFY_HIT = {
-  artists: {
-    items: [
-      {
-        id: "4tZwfgrHOc3mvqYlEYSvVi",
-        name: "Daft Punk",
-        genres: ["synth-pop", "new wave"],
-        images: [{ url: "https://i.scdn.co/image/abc.jpg", width: 640, height: 640 }],
-      },
-    ],
-  },
-};
-
-/** Spotify's search answer as it is sent today, without genres. */
-const SPOTIFY_HIT_WITHOUT_GENRES = {
-  artists: { items: [{ ...SPOTIFY_HIT.artists.items[0], genres: undefined }] },
-};
-
 const DEEZER_SEARCH_HIT = {
   data: [
     {
@@ -131,7 +113,6 @@ const WIKIPEDIA_EXTRACT = {
 // Dispatcher ----------------------------------------------------------------
 
 interface RouteOptions {
-  spotify?: unknown | "throw" | "404";
   deezerSearch?: unknown;
   deezerFans?: unknown;
   deezerTopTracks?: unknown;
@@ -144,11 +125,6 @@ interface RouteOptions {
 
 function route(opts: RouteOptions): void {
   fetchWithTimeoutMock.mockImplementation(async (url: string) => {
-    if (url.includes("api.spotify.com")) {
-      if (opts.spotify === "throw") throw new Error("spotify down");
-      if (opts.spotify === "404") return jsonResponse({}, 404);
-      return jsonResponse(opts.spotify ?? { artists: { items: [] } });
-    }
     if (url.includes("api.deezer.com/search/artist")) {
       return jsonResponse(opts.deezerSearch ?? { data: [] });
     }
@@ -185,7 +161,6 @@ function route(opts: RouteOptions): void {
 
 /** Every source answering with what it knows about Daft Punk. */
 const ALL_SOURCES: RouteOptions = {
-  spotify: SPOTIFY_HIT,
   deezerSearch: DEEZER_SEARCH_HIT,
   deezerFans: DEEZER_FANS,
   deezerTopTracks: DEEZER_TOP_TRACKS,
@@ -207,7 +182,7 @@ describe("fetchArtistProfile", () => {
 
     expect(profile).toEqual({
       imageUrl: DEEZER_SEARCH_HIT.data[0].picture_xl, // Deezer wins per strategy
-      genres: ["synth-pop", "new wave"], // Spotify primary
+      genres: ["electronic", "house"],
       popularity: null,
       followers: 9123456, // Deezer nb_fan
       bioSummary: WIKIPEDIA_BIO,
@@ -217,12 +192,10 @@ describe("fetchArtistProfile", () => {
     });
   });
 
-  it("takes the genres from MusicBrainz, most voted first, when Spotify sends none", async () => {
-    route({ ...ALL_SOURCES, spotify: SPOTIFY_HIT_WITHOUT_GENRES });
-
-    const profile = await fetchArtistProfile("Daft Punk");
-
-    expect(profile?.genres).toEqual(["electronic", "house"]);
+  it("never queries Spotify, including when credentials are configured and Deezer has no match", async () => {
+    route({});
+    expect(await fetchArtistProfile("Daft Punk")).toBeNull();
+    expect(fetchWithTimeoutMock.mock.calls.map(([url]) => new URL(url).hostname)).toEqual(["api.deezer.com"]);
   });
 
   it("keeps five similar artists so the shared card can show a four-and-a-half-row viewport", async () => {
@@ -236,31 +209,8 @@ describe("fetchArtistProfile", () => {
     expect(profile?.similarArtists).toEqual(["One", "Two", "Three", "Four", "Five"]);
   });
 
-  it("stays non-null when Spotify throws and the other sources supply the profile", async () => {
-    route({ ...ALL_SOURCES, spotify: "throw" });
-
-    const profile = await fetchArtistProfile("Daft Punk");
-
-    expect(profile?.imageUrl).toBe(DEEZER_SEARCH_HIT.data[0].picture_xl);
-    expect(profile?.genres).toEqual(["electronic", "house"]);
-    expect(profile?.followers).toBe(9123456);
-    expect(profile?.bioSummary).toBe(WIKIPEDIA_BIO);
-  });
-
-  it("returns a profile with picture and genres when only Spotify knows the artist", async () => {
-    route({ spotify: SPOTIFY_HIT });
-
-    const profile = await fetchArtistProfile("Daft Punk");
-
-    expect(profile?.imageUrl).toBe("https://i.scdn.co/image/abc.jpg");
-    expect(profile?.genres).toEqual(["synth-pop", "new wave"]);
-    expect(profile?.followers).toBeNull();
-    expect(profile?.bioSummary).toBeNull();
-    expect(profile?.bioUrl).toBeNull();
-  });
-
   it("has no biography when Wikidata records no English article", async () => {
-    route({ ...ALL_SOURCES, spotify: SPOTIFY_HIT_WITHOUT_GENRES, wikidataArticle: WIKIDATA_NO_ARTICLE });
+    route({ ...ALL_SOURCES, wikidataArticle: WIKIDATA_NO_ARTICLE });
 
     const { value, complete } = await fetchArtistProfileSnapshot("Daft Punk");
 
@@ -271,7 +221,7 @@ describe("fetchArtistProfile", () => {
   });
 
   it("has neither genres nor biography when Wikidata does not know the Deezer artist", async () => {
-    route({ ...ALL_SOURCES, spotify: SPOTIFY_HIT_WITHOUT_GENRES, wikidataItem: WIKIDATA_NO_ITEM });
+    route({ ...ALL_SOURCES, wikidataItem: WIKIDATA_NO_ITEM });
 
     const { value, complete } = await fetchArtistProfileSnapshot("Daft Punk");
     const urls = fetchWithTimeoutMock.mock.calls.map(([url]) => String(url));
@@ -301,14 +251,6 @@ describe("fetchArtistProfile", () => {
     route({});
 
     expect(await fetchArtistProfile("Nobody")).toBeNull();
-  });
-
-  it("does not include spotifyId in the response shape", async () => {
-    route({ spotify: SPOTIFY_HIT });
-
-    const profile = await fetchArtistProfile("Daft Punk");
-
-    expect(profile as Record<string, unknown> | null).not.toHaveProperty("spotifyId");
   });
 });
 
@@ -344,28 +286,6 @@ describe("fetchArtistTopTracks", () => {
 });
 
 describe("sources that fail", () => {
-  it("reports a profile as complete when other sources supplied the fields of the failed one", async () => {
-    route({ ...ALL_SOURCES, spotify: "throw" });
-
-    const { value, complete } = await fetchArtistProfileSnapshot("Daft Punk");
-
-    expect(value?.profile.imageUrl).toBe(DEEZER_SEARCH_HIT.data[0].picture_xl);
-    expect(value?.profile.genres).toEqual(["electronic", "house"]);
-    expect(value?.unansweredFields).toEqual([]);
-    expect(complete).toBe(true);
-  });
-
-  it("reports a profile as incomplete when a failed source left a field empty", async () => {
-    route({ ...ALL_SOURCES, spotify: "throw", musicBrainz: { ...MUSICBRAINZ_LOOKUP, genres: [] } });
-
-    const { value, complete } = await fetchArtistProfileSnapshot("Daft Punk");
-
-    expect(value?.profile.followers).toBe(DEEZER_FANS.nb_fan);
-    expect(value?.profile.genres).toEqual([]);
-    expect(value?.unansweredFields).toEqual(["genres"]);
-    expect(complete).toBe(false);
-  });
-
   it("reports a profile as complete when a source answered that it knows nothing", async () => {
     route({ deezerSearch: DEEZER_SEARCH_HIT, deezerFans: DEEZER_FANS });
 
@@ -375,7 +295,7 @@ describe("sources that fail", () => {
   });
 
   it("keeps the genres and reports the profile as incomplete when Wikipedia fails", async () => {
-    route({ ...ALL_SOURCES, spotify: SPOTIFY_HIT_WITHOUT_GENRES, wikipedia: "fail" });
+    route({ ...ALL_SOURCES, wikipedia: "fail" });
 
     const { value, complete } = await fetchArtistProfileSnapshot("Daft Punk");
 
@@ -387,7 +307,7 @@ describe("sources that fail", () => {
   });
 
   it("keeps the biography and reports the profile as incomplete when MusicBrainz fails", async () => {
-    route({ ...ALL_SOURCES, spotify: SPOTIFY_HIT_WITHOUT_GENRES, musicBrainz: "fail" });
+    route({ ...ALL_SOURCES, musicBrainz: "fail" });
 
     const { value, complete } = await fetchArtistProfileSnapshot("Daft Punk");
 
@@ -404,7 +324,7 @@ describe("sources that fail", () => {
 
     expect(value?.profile.followers).toBe(DEEZER_FANS.nb_fan);
     expect(value?.profile.bioSummary).toBeNull();
-    expect(value?.unansweredFields).toEqual(["bioSummary"]);
+    expect(value?.unansweredFields).toEqual(["genres", "bioSummary"]);
     expect(complete).toBe(false);
   });
 

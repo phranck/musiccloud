@@ -13,21 +13,22 @@
  * scraped from an Apple Music page. Decided in issue #622.
  */
 
+import { SPOTIFY_MEDIA_DOMAINS } from "../lib/spotify-media.js";
+
 /** The domain Apple Music serves artwork from, through numbered subdomains such as `is1-ssl`. */
 const APPLE_ARTWORK_DOMAIN = "mzstatic.com";
 
-/**
- * The service whose cover is borrowed first when an entity has none of its own
- * to keep, because its artwork is consistently large and square.
- */
-const PREFERRED_ARTWORK_SERVICE = "spotify";
+/** Spotify supplies links only. Check hosts too for stored or third-party images. */
+export function isSpotifyArtworkUrl(url: string): boolean {
+  return SPOTIFY_MEDIA_DOMAINS.some((domain) => artworkHasDomain(url, domain));
+}
 
 /**
  * Bounded metadata refresh order when a stored recording lacks an allowed cover.
  * Other validated providers may still supply covers with their normal matches;
  * this list limits extra artwork-only work rather than declaring capabilities.
  */
-export const RECORDING_ARTWORK_LOOKUP_SERVICES = [PREFERRED_ARTWORK_SERVICE, "deezer"] as const;
+export const RECORDING_ARTWORK_LOOKUP_SERVICES = ["deezer"] as const;
 
 /** Video thumbnails and YouTube-owned image hosts are not recording-cover sources. */
 const YOUTUBE_ARTWORK_DOMAINS = [
@@ -97,7 +98,7 @@ export function pickRecordingArtworkUrl(
 function isRecordingArtworkCandidate(candidate: ArtworkCandidate): boolean {
   if (!candidate.artworkUrl) return false;
   return (
-    !["youtube", "youtube-music", "apple-music"].includes(candidate.service) &&
+    !["youtube", "youtube-music", "apple-music", "spotify"].includes(candidate.service) &&
     !isYouTubeArtworkUrl(candidate.artworkUrl) &&
     !isAppleArtworkUrl(candidate.artworkUrl)
   );
@@ -127,17 +128,16 @@ export function isAppleArtworkUrl(url: string): boolean {
 }
 
 /**
- * Picks the cover an entity keeps: its own unless that is Apple's, else
- * Spotify's, else the first cover another service supplied, else none.
+ * Keeps the first permitted image, starting with the entity's own.
  *
  * @param own - The cover the entity's source service returned, if any.
  * @param borrowed - Covers other matched services returned, in the order a
- *   cover should be preferred after Spotify's. Apple's are skipped.
+ *   cover should be preferred. Apple and Spotify images are skipped.
  * @returns The cover's URL, or `undefined` when no cover may be kept, in which
  *   case the interface shows its placeholder.
  */
 export function pickArtworkUrl(own: string | undefined, borrowed: readonly ArtworkCandidate[]): string | undefined {
-  if (own && !isAppleArtworkUrl(own)) return own;
-  const usable = borrowed.filter((candidate) => candidate.artworkUrl && !isAppleArtworkUrl(candidate.artworkUrl));
-  return (usable.find((candidate) => candidate.service === PREFERRED_ARTWORK_SERVICE) ?? usable[0])?.artworkUrl;
+  const allowed = (url?: string) => url && !isAppleArtworkUrl(url) && !isSpotifyArtworkUrl(url);
+  if (allowed(own)) return own;
+  return borrowed.find((candidate) => candidate.service !== "spotify" && allowed(candidate.artworkUrl))?.artworkUrl;
 }

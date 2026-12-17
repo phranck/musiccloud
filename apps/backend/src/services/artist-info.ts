@@ -2,7 +2,7 @@
  * Artist Info service.
  *
  * Profile + top-tracks come from the generic artist-composition layer:
- * each source (Spotify, Deezer, MusicBrainz, Wikipedia) returns a tagged
+ * each source (Deezer, MusicBrainz, Wikipedia) returns a tagged
  * Partial of a canonical record, the merge strategy picks per-field winners,
  * and a trivial mapper translates the canonical record into the public
  * ArtistProfile shape. No field depends on a single source being up except
@@ -18,24 +18,27 @@
  */
 
 import {
-  ARTIST_PROFILE_PROVIDERS,
+  ARTIST_PROFILE_FIELD_SOURCES,
   type ArtistEvent,
   type ArtistProfile,
+  type ArtistProfileField,
   type ArtistProfileProvider,
   type ArtistTopTrack,
+  artistProfileProviders,
+  hasArtistProfileValue,
 } from "@musiccloud/shared";
 import { createSingleFlight } from "../lib/concurrency.js";
 import { fetchWithTimeout } from "../lib/infra/fetch.js";
 import { log } from "../lib/infra/logger.js";
 import { UpstreamUnavailableError } from "../lib/infra/upstream-unavailable.js";
-import { mergeArtistPartials, pickSourceForField } from "./artist-composition/merge.js";
+import { mergeArtistPartials } from "./artist-composition/merge.js";
 import { type DeezerArtist, fetchDeezerArtist } from "./artist-composition/sources/deezer-source.js";
 import { fetchMusicBrainzArtistPartial } from "./artist-composition/sources/musicbrainz-source.js";
-import { fetchSpotifyArtistPartial } from "./artist-composition/sources/spotify-source.js";
 import { fetchWikipediaArtistPartial } from "./artist-composition/sources/wikipedia-source.js";
 import { ARTIST_MERGE_STRATEGY } from "./artist-composition/strategy.js";
 import type { ArtistPartial, ArtistSource, CanonicalArtist } from "./artist-composition/types.js";
 import { cacheArtistImage } from "./artist-images.js";
+import { canReuseArtistProfile } from "./artist-profile-policy.js";
 import { findWikidataArtistItem } from "./plugins/wikidata/artist-item.js";
 
 const BANDSINTOWN_BASE = "https://rest.bandsintown.com";
@@ -167,16 +170,7 @@ function mapCanonicalToArtistProfile(canonical: CanonicalArtist): ArtistProfile 
  * provider of the profile. `bioUrl` is not listed, because it names the article
  * of `bioSummary` and always goes with it.
  */
-const PROFILE_FIELDS = [
-  "imageUrl",
-  "genres",
-  "followers",
-  "bioSummary",
-  "similarArtists",
-] as const satisfies ReadonlyArray<keyof CanonicalArtist>;
-
-/** One member of {@link PROFILE_FIELDS}. */
-export type ArtistProfileField = (typeof PROFILE_FIELDS)[number];
+const PROFILE_FIELDS = Object.keys(ARTIST_PROFILE_FIELD_SOURCES) as ArtistProfileField[];
 
 /**
  * A composed profile together with the sources it was taken from.
@@ -186,9 +180,7 @@ export type ArtistProfileField = (typeof PROFILE_FIELDS)[number];
  *   in the order of `ARTIST_PROFILE_PROVIDERS`.
  * @property unansweredFields - The fields that are empty while a source that
  *   supplies them failed. Empty when every such source answered, which is the
- *   default. A failed source whose fields another source filled leaves nothing
- *   unanswered: Spotify failing costs a profile nothing when Deezer has the
- *   picture and MusicBrainz the genres.
+ *   default.
  */
 export interface ArtistProfileSnapshot {
   profile: ArtistProfile;
@@ -216,35 +208,18 @@ export function composeArtistProfileSnapshot(
 
   const merged = mergeArtistPartials(partials, ARTIST_MERGE_STRATEGY, artistName);
   const profile = mapCanonicalToArtistProfile(merged);
-  const selectedProviders = new Set<ArtistProfileProvider>(
-    PROFILE_FIELDS.filter((field) => isUsableProfileValue(profile[field]))
-      .map((field) => pickSourceForField(partials, ARTIST_MERGE_STRATEGY, field))
-      .filter((source): source is ArtistSource => source !== null),
-  );
-  if (selectedProviders.size === 0) return null;
+  const providers = artistProfileProviders(profile);
+  if (!providers.length) return null;
 
   return {
     profile,
-    providers: ARTIST_PROFILE_PROVIDERS.filter((provider) => selectedProviders.has(provider)),
+    providers,
     unansweredFields: PROFILE_FIELDS.filter(
       (field) =>
-        !isUsableProfileValue(profile[field]) &&
+        !hasArtistProfileValue(profile, field) &&
         ARTIST_MERGE_STRATEGY[field].some((source) => failedSources.includes(source)),
     ),
   };
-}
-
-/**
- * Whether a profile field holds something to show.
- *
- * @param value - The field's value.
- * @returns `false` for `null`, `undefined`, a blank text and an empty list.
- */
-function isUsableProfileValue(value: ArtistProfile[keyof ArtistProfile]): boolean {
-  if (value === null || value === undefined) return false;
-  if (typeof value === "string") return value.trim().length > 0;
-  if (Array.isArray(value)) return value.length > 0;
-  return true;
 }
 
 /**
@@ -258,44 +233,37 @@ function isUsableProfileValue(value: ArtistProfile[keyof ArtistProfile]): boolea
  *   when it holds none.
  * @returns The fetched snapshot with its unanswered fields filled where the
  *   stored profile has a value. `bioUrl` comes from the profile `bioSummary`
- *   comes from. The providers of both profiles are named once a stored value
- *   is used.
+ *   comes from. Credits are recomputed from the resulting fields.
  */
 export function fillUnansweredProfileFields(
   fetched: ArtistProfileSnapshot,
   stored: Pick<ArtistProfileSnapshot, "profile" | "providers"> | null,
 ): ArtistProfileSnapshot {
-  if (stored === null) return fetched;
-  const storedFields = fetched.unansweredFields.filter((field) => isUsableProfileValue(stored.profile[field]));
+  if (!stored || !canReuseArtistProfile(stored.profile, stored.providers)) return fetched;
+  const storedFields = fetched.unansweredFields.filter((field) => hasArtistProfileValue(stored.profile, field));
   if (storedFields.length === 0) return fetched;
 
   const storedValues: Partial<ArtistProfile> = Object.fromEntries(
     storedFields.map((field) => [field, stored.profile[field]]),
   );
-  return {
-    ...fetched,
-    profile: {
-      ...fetched.profile,
-      ...storedValues,
-      bioUrl: storedFields.includes("bioSummary") ? stored.profile.bioUrl : fetched.profile.bioUrl,
-    },
-    providers: ARTIST_PROFILE_PROVIDERS.filter(
-      (provider) => fetched.providers.includes(provider) || stored.providers.includes(provider),
-    ),
+  const profile = {
+    ...fetched.profile,
+    ...storedValues,
+    bioUrl: storedFields.includes("bioSummary") ? stored.profile.bioUrl : fetched.profile.bioUrl,
   };
+  return { ...fetched, profile, providers: artistProfileProviders(profile) };
 }
 
 /**
- * Composes an artist's profile from Spotify, Deezer, MusicBrainz and
- * Wikipedia.
+ * Composes an artist's profile from Deezer, MusicBrainz and Wikipedia.
  *
- * Spotify and Deezer find the artist by name. The Wikidata item of the Deezer
+ * Deezer finds the artist by name. The Wikidata item of the Deezer
  * artist then names the MusicBrainz artist and the Wikipedia article, so the
  * genres and the biography describe the artist whose picture and songs the
  * profile shows. The MusicBrainz and Wikipedia sources fail together when
  * Deezer or the search for the item does.
  *
- * @param artistName - The artist name sent to Spotify and Deezer.
+ * @param artistName - The artist name sent to Deezer.
  * @returns The snapshot, `null` when no source knows the artist, and whether
  *   it is complete: a snapshot without unanswered fields, or no snapshot
  *   while every source answered.
@@ -308,7 +276,6 @@ export async function fetchArtistProfileSnapshot(
     const wikidataItem = deezerArtist.then((artist) => (artist ? findWikidataArtistItem(artist.id) : null));
     const { values: partials, failedSources } = await settleSources<ArtistSource, ArtistPartial | null>(
       [
-        ["spotify", fetchSpotifyArtistPartial(artistName)],
         ["deezer", deezerArtist.then(deezerPartialOf)],
         ["musicbrainz", wikidataItem.then(fetchMusicBrainzArtistPartial)],
         ["wikipedia", wikidataItem.then(fetchWikipediaArtistPartial)],
@@ -319,21 +286,19 @@ export async function fetchArtistProfileSnapshot(
     const complete = snapshot ? snapshot.unansweredFields.length === 0 : failedSources.length === 0;
 
     if (snapshot?.profile.imageUrl) {
-      const source = pickSourceForField(partials, ARTIST_MERGE_STRATEGY, "imageUrl");
-      if (source) {
-        cacheArtistImage(artistName, snapshot.profile.imageUrl, source).catch((error) =>
-          log.deviation(
-            {
-              component: "ArtistInfo",
-              errorCode: "MC-DB-0004",
-              operation: "artist_image_cache_write",
-              outcome: "profile_without_cache_update",
-              source,
-            },
-            error,
-          ),
-        );
-      }
+      const source = ARTIST_PROFILE_FIELD_SOURCES.imageUrl;
+      cacheArtistImage(artistName, snapshot.profile.imageUrl, source).catch((error) =>
+        log.deviation(
+          {
+            component: "ArtistInfo",
+            errorCode: "MC-DB-0004",
+            operation: "artist_image_cache_write",
+            outcome: "profile_without_cache_update",
+            source,
+          },
+          error,
+        ),
+      );
     }
 
     return { value: snapshot, complete };

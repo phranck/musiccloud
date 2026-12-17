@@ -52,7 +52,7 @@ export interface ArtistCardLabels {
   similar: string;
   /**
    * Credit footer shown under the artist profile, naming the data source
-   * (commercial = Spotify/Deezer/MusicBrainz/Wikipedia, Creative Commons = Jamendo).
+   * from the current profile fields or the Jamendo override. Empty hides the footer.
    */
   profileProvidedBy: string;
 }

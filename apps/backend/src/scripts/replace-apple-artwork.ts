@@ -4,7 +4,7 @@
  * Apple allows its artwork only together with MusicKit playback, so the
  * resolvers keep none since #622 (`services/artwork.ts`). Rows resolved before
  * that still carry one: tracks and albums in `artwork_url`, resolved artists in
- * `artist_profiles.image_url`. This asks Spotify and then Deezer for the same
+ * `artist_profiles.image_url`. This asks Deezer for the same
  * recording by ISRC, the same release by UPC, and the same artist by its stored
  * link, and writes the first cover that is not Apple's. Where every service
  * answered and none has a cover, it clears the cover, and the interface shows
@@ -12,8 +12,7 @@
  * row for the next run, because a failure says nothing about the cover.
  *
  * Without `--apply` it only counts the rows. Run it against the local
- * database, then against the deployed one, with the Spotify credentials
- * (`SPOTIFY_CLIENT_ID`, `SPOTIFY_CLIENT_SECRET`) in the environment:
+ * database designated for the operation. Only Deezer supplies replacements.
  *
  *   cd apps/backend
  *   DATABASE_URL=<target> pnpm tsx src/scripts/replace-apple-artwork.ts
@@ -26,16 +25,12 @@
 import * as pgModule from "pg";
 import { isAppleArtworkUrl, pickArtworkUrl } from "../services/artwork.js";
 import { deezerAdapter } from "../services/plugins/deezer/adapter.js";
-import { spotifyAdapter } from "../services/plugins/spotify/adapter.js";
 
 /** The prefix of every line this script prints, and the file name it runs under. */
 const SCRIPT_NAME = "replace-apple-artwork";
 
 /**
- * The pause after each row. Each row costs at most two requests, one to
- * Spotify and one to Deezer, so this keeps both below eight a second. Deezer
- * refuses more than fifty in five seconds, and a refusal would leave the row
- * for another run.
+ * Pace Deezer lookups to stay below its request limit.
  */
 const PAUSE_BETWEEN_ROWS_MS = 120;
 
@@ -79,7 +74,7 @@ interface AppleArtworkRow {
   key: string;
   /** The Apple cover as stored, which the update requires to still be there. */
   url: string;
-  /** What the lookups need: an ISRC, a UPC, or an artist's Spotify and Deezer ids. */
+  /** What the lookups need: an ISRC, a UPC, or an artist's Deezer id. */
   [identifier: string]: string | null;
 }
 
@@ -92,7 +87,7 @@ interface ArtworkTarget {
   column: "artwork_url" | "image_url";
   /** Selects `key`, `url` and the identifiers of the rows whose cover may be Apple's. */
   select: string;
-  /** The lookups for one row, Spotify's first. */
+  /** The lookups for one row. */
   lookups(row: AppleArtworkRow): ArtworkLookup[];
 }
 
@@ -106,13 +101,7 @@ const TARGETS: readonly ArtworkTarget[] = [
     keyColumn: "id",
     column: "artwork_url",
     select: `select id as key, artwork_url as url, isrc from tracks where artwork_url like ${MAYBE_APPLE} order by id`,
-    lookups: ({ isrc }) =>
-      isrc
-        ? [
-            async () => (await spotifyAdapter.findByIsrc(isrc))?.artworkUrl,
-            async () => (await deezerAdapter.findByIsrc(isrc))?.artworkUrl,
-          ]
-        : [],
+    lookups: ({ isrc }) => isrc ? [async () => (await deezerAdapter.findByIsrc(isrc))?.artworkUrl] : [],
   },
   {
     label: "albums",
@@ -120,13 +109,7 @@ const TARGETS: readonly ArtworkTarget[] = [
     keyColumn: "id",
     column: "artwork_url",
     select: `select id as key, artwork_url as url, upc from albums where artwork_url like ${MAYBE_APPLE} order by id`,
-    lookups: ({ upc }) =>
-      upc
-        ? [
-            async () => (await spotifyAdapter.findAlbumByUpc(upc))?.artworkUrl,
-            async () => (await deezerAdapter.findAlbumByUpc(upc))?.artworkUrl,
-          ]
-        : [],
+    lookups: ({ upc }) => upc ? [async () => (await deezerAdapter.findAlbumByUpc(upc))?.artworkUrl] : [],
   },
   {
     label: "artists",
@@ -135,14 +118,10 @@ const TARGETS: readonly ArtworkTarget[] = [
     column: "image_url",
     select: `select p.artist_entity_id as key, p.image_url as url,
         (select external_id from artist_service_links l where l.artist_entity_id = p.artist_entity_id
-          and l.service = 'spotify' and l.external_id is not null order by l.created_at limit 1) as spotify_id,
-        (select external_id from artist_service_links l where l.artist_entity_id = p.artist_entity_id
           and l.service = 'deezer' and l.external_id is not null order by l.created_at limit 1) as deezer_id
       from artist_profiles p where p.image_url like ${MAYBE_APPLE} order by p.artist_entity_id`,
-    lookups: ({ spotify_id: spotifyId, deezer_id: deezerId }) => [
-      ...(spotifyId ? [async () => (await spotifyAdapter.getArtist(spotifyId)).imageUrl] : []),
-      ...(deezerId ? [async () => (await deezerAdapter.getArtist(deezerId)).imageUrl] : []),
-    ],
+    lookups: ({ deezer_id: deezerId }) =>
+      deezerId ? [async () => (await deezerAdapter.getArtist(deezerId)).imageUrl] : [],
   },
 ];
 

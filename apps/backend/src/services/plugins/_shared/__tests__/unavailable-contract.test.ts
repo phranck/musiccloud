@@ -43,7 +43,7 @@ afterEach(() => {
 });
 
 describe("Spotify", () => {
-  it("selects the observed studio recording through both public search methods", async () => {
+  it("selects the observed studio recording for a destination match", async () => {
     fetchWithTimeoutMock.mockImplementation(async (input: string) => {
       const params = new URL(input).searchParams;
       const offset = Number(params.get("offset") ?? 0);
@@ -51,28 +51,11 @@ describe("Spotify", () => {
       return jsonResponse({ tracks: { items: observedSpotifyCandidates.tracks.items.slice(offset, offset + limit) } });
     });
     const query = { title: "Get Lucky", artist: "Daft Punk", artists: ["Daft Punk"] };
-    const plain = await spotifyAdapter.searchTrack(query);
-    const candidates = await spotifyAdapter.searchTrackWithCandidates(query);
-    for (const result of [plain, candidates.bestMatch]) {
-      expect(result.found).toBe(true);
-      expect(result.track?.sourceId).toBe("69kOkLUCkxIZYexIgSG8rq");
-      expect(result.track?.isrc).toBe("USQX91300108");
-      expect(result.confidence).toBeCloseTo(0.8);
-    }
-    expect(candidates.candidates.every((candidate) => candidate.track.isrc === "USQX91300108")).toBe(true);
-  });
-
-  it("rejects an incomplete candidate miss when a later page failed", async () => {
-    const cover = observedSpotifyCandidates.tracks.items.find((track) => track.external_ids.isrc === "BXCPT2000157");
-    fetchWithTimeoutMock.mockImplementation(async (input: string) => {
-      const offset = Number(new URL(input).searchParams.get("offset") ?? 0);
-      return offset === 0
-        ? jsonResponse({ tracks: { items: Array.from({ length: 10 }, () => cover) } })
-        : jsonResponse({}, 503);
-    });
-    await expect(
-      spotifyAdapter.searchTrackWithCandidates({ title: "Get Lucky", artist: "Daft Punk", artists: ["Daft Punk"] }),
-    ).rejects.toThrow(/503/);
+    const result = await spotifyAdapter.searchTrack(query);
+    expect(result.found).toBe(true);
+    expect(result.track?.sourceId).toBe("69kOkLUCkxIZYexIgSG8rq");
+    expect(result.track?.isrc).toBe("USQX91300108");
+    expect(result.confidence).toBeCloseTo(0.8);
   });
 
   it("throws when every search query failed", async () => {

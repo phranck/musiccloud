@@ -770,22 +770,20 @@ export interface ArtistTopTrack {
 }
 
 /**
- * An artist's profile as Artist Info serves it, composed from Spotify, Deezer,
+ * An artist's profile as Artist Info serves it, composed from Deezer,
  * MusicBrainz and Wikipedia.
  *
  * @property imageUrl - The artist picture, or `null` when no source has one.
  * @property genres - Up to 3 genre names, empty when no source has any.
  * @property popularity - A listener count. No current source supplies one, so
- *   a new profile holds `null`; a stored profile can still hold a count read
- *   from Last.fm.
+ *   this field holds `null`.
  * @property followers - The artist's Deezer fan count, or `null` when Deezer has none.
  * @property bioSummary - A short biography, the opening paragraph of the
  *   artist's English Wikipedia article, or `null` when there is none.
  * @property bioUrl - The address of the article `bioSummary` comes from, shown
  *   beside it as its source, or `null` when the biography has no such address.
  * @property scrobbles - An aggregate play count. No current source supplies
- *   one, so a new profile holds `null`; a stored profile can still hold a
- *   count read from Last.fm.
+ *   one, so this field holds `null`.
  * @property similarArtists - Up to 5 names of related artists, empty when
  *   Deezer lists none.
  */

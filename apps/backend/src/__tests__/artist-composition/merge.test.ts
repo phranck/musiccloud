@@ -5,11 +5,16 @@ import { ARTIST_MERGE_STRATEGY } from "../../services/artist-composition/strateg
 import type { ArtistPartial } from "../../services/artist-composition/types.js";
 
 const NAME = "Radiohead";
+const testStrategy: typeof ARTIST_MERGE_STRATEGY = {
+  ...ARTIST_MERGE_STRATEGY,
+  imageUrl: ["deezer", "wikipedia"],
+  genres: ["deezer", "musicbrainz"],
+};
 
 describe("mergeArtistPartials", () => {
   it("respects per-field source priority (Deezer wins imageUrl)", () => {
     const partials: ArtistPartial[] = [
-      { __source: "spotify", imageUrl: "https://spotify/a.jpg" },
+      { __source: "wikipedia", imageUrl: "https://other/a.jpg" },
       { __source: "deezer", imageUrl: "https://deezer/b.jpg" },
     ];
     const merged = mergeArtistPartials(partials, ARTIST_MERGE_STRATEGY, NAME);
@@ -17,9 +22,9 @@ describe("mergeArtistPartials", () => {
   });
 
   it("falls back to lower-priority source when higher is missing", () => {
-    const partials: ArtistPartial[] = [{ __source: "spotify", imageUrl: "https://spotify/a.jpg" }];
-    const merged = mergeArtistPartials(partials, ARTIST_MERGE_STRATEGY, NAME);
-    expect(merged.imageUrl).toBe("https://spotify/a.jpg");
+    const partials: ArtistPartial[] = [{ __source: "wikipedia", imageUrl: "https://other/a.jpg" }];
+    const merged = mergeArtistPartials(partials, testStrategy, NAME);
+    expect(merged.imageUrl).toBe("https://other/a.jpg");
   });
 
   it("returns null when no source provides the field", () => {
@@ -44,35 +49,30 @@ describe("mergeArtistPartials", () => {
 
   it("treats empty arrays as missing and falls through to next source", () => {
     const partials: ArtistPartial[] = [
-      { __source: "spotify", genres: [] },
+      { __source: "deezer", genres: [] },
       { __source: "musicbrainz", genres: ["alt-rock"] },
     ];
-    const merged = mergeArtistPartials(partials, ARTIST_MERGE_STRATEGY, NAME);
+    const merged = mergeArtistPartials(partials, testStrategy, NAME);
     expect(merged.genres).toEqual(["alt-rock"]);
   });
 
   it("treats explicit null values as missing and falls through", () => {
     const partials: ArtistPartial[] = [
       { __source: "deezer", imageUrl: null },
-      { __source: "spotify", imageUrl: "https://spotify/a.jpg" },
+      { __source: "wikipedia", imageUrl: "https://other/a.jpg" },
     ];
-    const merged = mergeArtistPartials(partials, ARTIST_MERGE_STRATEGY, NAME);
-    expect(merged.imageUrl).toBe("https://spotify/a.jpg");
+    const merged = mergeArtistPartials(partials, testStrategy, NAME);
+    expect(merged.imageUrl).toBe("https://other/a.jpg");
   });
 
   it("keeps name from caller, ignoring source partials", () => {
-    const partials: ArtistPartial[] = [{ __source: "spotify", imageUrl: "https://x" }];
+    const partials: ArtistPartial[] = [{ __source: "deezer", name: "Other" }];
     const merged = mergeArtistPartials(partials, ARTIST_MERGE_STRATEGY, NAME);
     expect(merged.name).toBe(NAME);
   });
 
   it("with all sources present, returns fully populated CanonicalArtist", () => {
     const partials: ArtistPartial[] = [
-      {
-        __source: "spotify",
-        imageUrl: "https://spotify/img",
-        genres: ["alt-rock"],
-      },
       {
         __source: "deezer",
         imageUrl: "https://deezer/img",
@@ -91,7 +91,7 @@ describe("mergeArtistPartials", () => {
     expect(merged).toEqual({
       name: NAME,
       imageUrl: "https://deezer/img",
-      genres: ["alt-rock"],
+      genres: ["art rock"],
       followers: 2_000_000,
       bioSummary: "british band",
       bioUrl: "https://en.wikipedia.org/wiki/Radiohead",

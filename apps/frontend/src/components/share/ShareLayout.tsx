@@ -453,18 +453,6 @@ function ShareLayoutInner({
   trackResolver = commercialTrackResolver,
   labels,
 }: ShareLayoutProps) {
-  // Section titles. CC callers can override the wording that differs for
-  // Jamendo data. Memoize so the object identity stays stable for the GSAP path.
-  const artistLabels = useMemo<ArtistCardLabels>(
-    () => ({
-      profile: labels?.profile ?? artistCopy.infoTitle,
-      popularTracks: labels?.popularTracks ?? artistCopy.popularTracks,
-      events: labels?.events ?? artistCopy.upcomingEvents,
-      similar: labels?.similar ?? artistCopy.similarArtists,
-      profileProvidedBy: labels?.profileProvidedBy ?? artistCopy.profileProvidedBy,
-    }),
-    [labels?.profile, labels?.popularTracks, labels?.events, labels?.similar, labels?.profileProvidedBy],
-  );
   // `detectRegion` reads the browser timezone once; memoize so it runs a single
   // time per mount.
   const userRegion = useMemo(() => detectRegion(), []);
@@ -513,6 +501,25 @@ function ShareLayoutInner({
     ccJamendoArtistId: currentConfig.ccJamendoArtistId,
     onFetchSettled: handleArtistFetchSettled,
   });
+  // Section titles. CC callers can override the wording that differs for
+  // Jamendo data. Memoize so the object identity stays stable for the GSAP path.
+  const artistLabels = useMemo<ArtistCardLabels>(
+    () => ({
+      profile: labels?.profile ?? artistCopy.infoTitle,
+      popularTracks: labels?.popularTracks ?? artistCopy.popularTracks,
+      events: labels?.events ?? artistCopy.upcomingEvents,
+      similar: labels?.similar ?? artistCopy.similarArtists,
+      profileProvidedBy: labels?.profileProvidedBy ?? artistCopy.profileProvidedBy(artistData?.profile ?? null),
+    }),
+    [
+      artistData?.profile,
+      labels?.profile,
+      labels?.popularTracks,
+      labels?.events,
+      labels?.similar,
+      labels?.profileProvidedBy,
+    ],
+  );
   const mounted = useIsClient();
   // Render ONLY the layout that matches the viewport, never both. Before mount
   // (SSR + first client render) both render — the CSS responsive classes hide

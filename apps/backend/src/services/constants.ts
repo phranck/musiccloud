@@ -67,12 +67,6 @@ export const ALBUM_PREVIEW_MIN_CONFIDENCE = 0.4;
 export const MAX_CANDIDATES = 24;
 
 /**
- * Per-request cap from Spotify Web API /search (effective 2026-02-11).
- * Adapters that need more disambiguation breadth must page with `offset`.
- */
-export const SPOTIFY_SEARCH_LIMIT_MAX = 10;
-
-/**
  * Confidence for synthesised "search on X" fallback links (currently
  * only the YouTube search fallback). Kept below `LINK_QUALITY_THRESHOLD`
  * on purpose: without the bypass for `matchMethod: "search-fallback"`

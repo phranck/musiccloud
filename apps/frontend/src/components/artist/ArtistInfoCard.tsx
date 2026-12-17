@@ -163,7 +163,9 @@ export function ArtistInfoCard({
               <UpcomingEventsSection events={data?.events ?? []} userRegion={userRegion} />
             </ArtistSectionWell>
             {!showInitialSkeleton && presence.events && (
-              <p className={cn(sectionCardFooterTextClassName, "mt-2 px-2")}>{artistCopy.eventsProvidedBy}</p>
+              <p className={cn(sectionCardFooterTextClassName, "mt-2 px-2")}>
+                {artistCopy.eventsProvidedBy(data?.events ?? [])}
+              </p>
             )}
           </CollapsibleSection>
 

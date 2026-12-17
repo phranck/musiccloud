@@ -32,7 +32,6 @@ vi.mock("../../../../lib/infra/token-manager.js", () => ({
 
 import { appleMusicAdapter } from "../../apple-music/adapter.js";
 import { deezerAdapter } from "../../deezer/adapter.js";
-import { spotifyAdapter } from "../../spotify/adapter.js";
 import { tidalSearchDocument } from "../../tidal/__tests__/search-document.js";
 import { tidalAdapter } from "../../tidal/adapter.js";
 import { youtubeAdapter } from "../../youtube/adapter.js";
@@ -137,33 +136,6 @@ describe("Deezer track search for an artist", () => {
     const result = await deezerAdapter.searchTrackWithCandidates({ title: "Yello", artist: "Yello" });
 
     expect(result.candidates.map((candidate) => candidate.track.sourceId)).toEqual(["3", "1", "2"]);
-  });
-});
-
-describe("Spotify track search for an artist", () => {
-  it("asks for the artist alone, without an empty track filter", async () => {
-    fetchWithTimeoutMock.mockResolvedValue(
-      jsonResponse({
-        tracks: {
-          items: [
-            {
-              id: "s1",
-              name: "Oh Yeah",
-              artists: [{ name: "Yello" }],
-              duration_ms: 200_000,
-              explicit: false,
-              external_urls: { spotify: "https://open.spotify.com/track/s1" },
-            },
-          ],
-        },
-      }),
-    );
-
-    const result = await spotifyAdapter.searchTrackWithCandidates({ title: "", artist: "Yello" });
-
-    const searchUrl = new URL(fetchWithTimeoutMock.mock.calls[0]?.[0] as string);
-    expect(searchUrl.searchParams.get("q")).toBe("artist:Yello");
-    expect(result.candidates.map((candidate) => candidate.track.sourceId)).toEqual(["s1"]);
   });
 });
 

@@ -308,10 +308,20 @@ describe("resolveQuery: URL resolution", () => {
 // =============================================================================
 
 describe("resolveTextSearchWithDisambiguation", () => {
+  it("does not ask Spotify for discovery or disambiguation", async () => {
+    const spotify = createMockAdapter({ searchTrackWithCandidates: vi.fn() });
+    vi.mocked(getActiveAdapters).mockResolvedValue([spotify]);
+    await expect(resolveQuery("Queen")).rejects.toThrow(ResolveError);
+    await expect(resolveTextSearchWithDisambiguation("Queen")).rejects.toThrow(ResolveError);
+    expect(spotify.searchTrack).not.toHaveBeenCalled();
+    expect(spotify.searchTrackWithCandidates).not.toHaveBeenCalled();
+  });
+
   it.each([true, false])("enriches an automatic cache hit with native candidates=%s", async (nativeCandidates) => {
-    const track = createMockTrack();
+    const track = createMockTrack({ sourceService: "tidal", webUrl: "https://tidal.com/browse/track/123456" });
     const match: MatchResult = { found: true, track, confidence: 0.95, matchMethod: "search" };
     const source = createMockAdapter({
+      id: "tidal",
       searchTrack: vi.fn().mockResolvedValue(match),
       ...(nativeCandidates
         ? {
@@ -338,7 +348,7 @@ describe("resolveTextSearchWithDisambiguation", () => {
       shortId: "existing-share",
       updatedAt: Date.now(),
       track,
-      links: [{ service: "spotify", url: track.webUrl, confidence: 1, matchMethod: "source" }],
+      links: [{ service: "tidal", url: track.webUrl, confidence: 1, matchMethod: "source" }],
     });
 
     const result = await resolveTextSearchWithDisambiguation("Queen");
@@ -348,18 +358,18 @@ describe("resolveTextSearchWithDisambiguation", () => {
   });
 
   it("should auto-select when top candidate confidence >= 0.9", async () => {
-    const track = createMockTrack();
+    const track = createMockTrack({ sourceService: "tidal", webUrl: "https://tidal.com/browse/track/123456" });
 
-    const spotifyAdapter = createMockAdapter({
-      id: "spotify",
-      displayName: "Spotify",
+    const tidalAdapter = createMockAdapter({
+      id: "tidal",
+      displayName: "Tidal",
       searchTrackWithCandidates: vi.fn().mockResolvedValue({
         bestMatch: { found: true, track, confidence: 0.95, matchMethod: "search" },
         candidates: [{ track, confidence: 0.95 }],
       } satisfies SearchResultWithCandidates),
     });
 
-    vi.mocked(getActiveAdapters).mockResolvedValue([spotifyAdapter]);
+    vi.mocked(getActiveAdapters).mockResolvedValue([tidalAdapter]);
 
     const result = await resolveTextSearchWithDisambiguation("Bohemian Rhapsody Queen");
 
@@ -370,16 +380,17 @@ describe("resolveTextSearchWithDisambiguation", () => {
   });
 
   it("should return disambiguation candidates when top confidence < 0.9", async () => {
-    const track1 = createMockTrack({ title: "Bohemian Rhapsody", sourceId: "t1" });
+    const track1 = createMockTrack({ sourceService: "tidal", title: "Bohemian Rhapsody", sourceId: "t1" });
     const track2 = createMockTrack({
+      sourceService: "tidal",
       title: "Bohemian Rhapsody (Live)",
       sourceId: "t2",
-      webUrl: "https://open.spotify.com/track/t2",
+      webUrl: "https://tidal.com/track/t2",
     });
 
-    const spotifyAdapter = createMockAdapter({
-      id: "spotify",
-      displayName: "Spotify",
+    const tidalAdapter = createMockAdapter({
+      id: "tidal",
+      displayName: "Tidal",
       searchTrackWithCandidates: vi.fn().mockResolvedValue({
         bestMatch: { found: true, track: track1, confidence: 0.75, matchMethod: "search" },
         candidates: [
@@ -389,7 +400,7 @@ describe("resolveTextSearchWithDisambiguation", () => {
       } satisfies SearchResultWithCandidates),
     });
 
-    vi.mocked(getActiveAdapters).mockResolvedValue([spotifyAdapter]);
+    vi.mocked(getActiveAdapters).mockResolvedValue([tidalAdapter]);
 
     const result = await resolveTextSearchWithDisambiguation("Bohemian Rhapsody");
 
@@ -402,16 +413,17 @@ describe("resolveTextSearchWithDisambiguation", () => {
   });
 
   it("should filter out candidates below CANDIDATE_MIN_CONFIDENCE (0.4)", async () => {
-    const track1 = createMockTrack({ title: "Bohemian Rhapsody", sourceId: "t1" });
+    const track1 = createMockTrack({ sourceService: "tidal", title: "Bohemian Rhapsody", sourceId: "t1" });
     const track2 = createMockTrack({
+      sourceService: "tidal",
       title: "Unrelated Song",
       sourceId: "t2",
-      webUrl: "https://open.spotify.com/track/t2",
+      webUrl: "https://tidal.com/track/t2",
     });
 
-    const spotifyAdapter = createMockAdapter({
-      id: "spotify",
-      displayName: "Spotify",
+    const tidalAdapter = createMockAdapter({
+      id: "tidal",
+      displayName: "Tidal",
       searchTrackWithCandidates: vi.fn().mockResolvedValue({
         bestMatch: { found: true, track: track1, confidence: 0.6, matchMethod: "search" },
         candidates: [
@@ -421,7 +433,7 @@ describe("resolveTextSearchWithDisambiguation", () => {
       } satisfies SearchResultWithCandidates),
     });
 
-    vi.mocked(getActiveAdapters).mockResolvedValue([spotifyAdapter]);
+    vi.mocked(getActiveAdapters).mockResolvedValue([tidalAdapter]);
 
     const result = await resolveTextSearchWithDisambiguation("Bohemian Rhapsody");
 
@@ -431,7 +443,7 @@ describe("resolveTextSearchWithDisambiguation", () => {
   });
 
   it("should fall back to searchTrack when searchTrackWithCandidates is not available", async () => {
-    const track = createMockTrack();
+    const track = createMockTrack({ sourceService: "tidal", webUrl: "https://tidal.com/browse/track/123456" });
 
     const deezerAdapter = createMockAdapter({
       id: "deezer",
@@ -455,16 +467,16 @@ describe("resolveTextSearchWithDisambiguation", () => {
   });
 
   it("reports a search without result when no adapter returns results", async () => {
-    const spotifyAdapter = createMockAdapter({
-      id: "spotify",
-      displayName: "Spotify",
+    const tidalAdapter = createMockAdapter({
+      id: "tidal",
+      displayName: "Tidal",
       searchTrackWithCandidates: vi.fn().mockResolvedValue({
         bestMatch: { found: false, confidence: 0, matchMethod: "search" },
         candidates: [],
       }),
     });
 
-    vi.mocked(getActiveAdapters).mockResolvedValue([spotifyAdapter]);
+    vi.mocked(getActiveAdapters).mockResolvedValue([tidalAdapter]);
 
     await expect(resolveTextSearchWithDisambiguation("xyznonexistent123")).rejects.toThrow(ResolveError);
 
@@ -476,18 +488,18 @@ describe("resolveTextSearchWithDisambiguation", () => {
   });
 
   it("passes structured SearchQuery to adapter instead of duplicating the free-text string", async () => {
-    const track = createMockTrack();
+    const track = createMockTrack({ sourceService: "tidal", webUrl: "https://tidal.com/browse/track/123456" });
     const searchSpy = vi.fn().mockResolvedValue({
       bestMatch: { found: true, track, confidence: 0.95, matchMethod: "search" },
       candidates: [{ track, confidence: 0.95 }],
     } satisfies SearchResultWithCandidates);
 
-    const spotifyAdapter = createMockAdapter({
-      id: "spotify",
-      displayName: "Spotify",
+    const tidalAdapter = createMockAdapter({
+      id: "tidal",
+      displayName: "Tidal",
       searchTrackWithCandidates: searchSpy,
     });
-    vi.mocked(getActiveAdapters).mockResolvedValue([spotifyAdapter]);
+    vi.mocked(getActiveAdapters).mockResolvedValue([tidalAdapter]);
 
     await resolveTextSearchWithDisambiguation("title: Karma Police, artist: Radiohead", {
       title: "Karma Police",
@@ -498,17 +510,17 @@ describe("resolveTextSearchWithDisambiguation", () => {
   });
 
   it("passes structured SearchQuery including album when provided", async () => {
-    const track = createMockTrack();
+    const track = createMockTrack({ sourceService: "tidal", webUrl: "https://tidal.com/browse/track/123456" });
     const searchSpy = vi.fn().mockResolvedValue({
       bestMatch: { found: true, track, confidence: 0.95, matchMethod: "search" },
       candidates: [{ track, confidence: 0.95 }],
     } satisfies SearchResultWithCandidates);
 
-    const spotifyAdapter = createMockAdapter({
-      id: "spotify",
+    const tidalAdapter = createMockAdapter({
+      id: "tidal",
       searchTrackWithCandidates: searchSpy,
     });
-    vi.mocked(getActiveAdapters).mockResolvedValue([spotifyAdapter]);
+    vi.mocked(getActiveAdapters).mockResolvedValue([tidalAdapter]);
 
     await resolveTextSearchWithDisambiguation("title: Karma Police, artist: Radiohead, album: OK Computer", {
       title: "Karma Police",
@@ -524,17 +536,17 @@ describe("resolveTextSearchWithDisambiguation", () => {
   });
 
   it("falls back to {title: query, artist: query} when no structured arg is provided", async () => {
-    const track = createMockTrack();
+    const track = createMockTrack({ sourceService: "tidal", webUrl: "https://tidal.com/browse/track/123456" });
     const searchSpy = vi.fn().mockResolvedValue({
       bestMatch: { found: true, track, confidence: 0.95, matchMethod: "search" },
       candidates: [{ track, confidence: 0.95 }],
     } satisfies SearchResultWithCandidates);
 
-    const spotifyAdapter = createMockAdapter({
-      id: "spotify",
+    const tidalAdapter = createMockAdapter({
+      id: "tidal",
       searchTrackWithCandidates: searchSpy,
     });
-    vi.mocked(getActiveAdapters).mockResolvedValue([spotifyAdapter]);
+    vi.mocked(getActiveAdapters).mockResolvedValue([tidalAdapter]);
 
     await resolveTextSearchWithDisambiguation("Bohemian Rhapsody Queen");
 
@@ -546,18 +558,18 @@ describe("resolveTextSearchWithDisambiguation", () => {
 
   it("caps the disambiguation list at candidateLimit when set below MAX_CANDIDATES", async () => {
     const tracks = Array.from({ length: 8 }, (_, i) =>
-      createMockTrack({ sourceId: `t${i}`, title: `Track ${i}`, webUrl: `https://x/${i}` }),
+      createMockTrack({ sourceService: "tidal", sourceId: `t${i}`, title: `Track ${i}`, webUrl: `https://x/${i}` }),
     );
     const candidates = tracks.map((track) => ({ track, confidence: 0.6 }));
 
-    const spotifyAdapter = createMockAdapter({
-      id: "spotify",
+    const tidalAdapter = createMockAdapter({
+      id: "tidal",
       searchTrackWithCandidates: vi.fn().mockResolvedValue({
         bestMatch: { found: true, track: tracks[0], confidence: 0.6, matchMethod: "search" },
         candidates,
       } satisfies SearchResultWithCandidates),
     });
-    vi.mocked(getActiveAdapters).mockResolvedValue([spotifyAdapter]);
+    vi.mocked(getActiveAdapters).mockResolvedValue([tidalAdapter]);
 
     const result = await resolveTextSearchWithDisambiguation("title: foo", { title: "foo", artist: "" }, 3);
 
@@ -567,18 +579,24 @@ describe("resolveTextSearchWithDisambiguation", () => {
 
   it("clamps candidateLimit to MAX_CANDIDATES (24) when caller asks for more", async () => {
     const tracks = Array.from({ length: 30 }, (_, i) =>
-      createMockTrack({ sourceId: `t${i}`, title: `Track ${i}`, albumName: `Album ${i}`, webUrl: `https://x/${i}` }),
+      createMockTrack({
+        sourceService: "tidal",
+        sourceId: `t${i}`,
+        title: `Track ${i}`,
+        albumName: `Album ${i}`,
+        webUrl: `https://x/${i}`,
+      }),
     );
     const candidates = tracks.map((track) => ({ track, confidence: 0.6 }));
 
-    const spotifyAdapter = createMockAdapter({
-      id: "spotify",
+    const tidalAdapter = createMockAdapter({
+      id: "tidal",
       searchTrackWithCandidates: vi.fn().mockResolvedValue({
         bestMatch: { found: true, track: tracks[0], confidence: 0.6, matchMethod: "search" },
         candidates,
       } satisfies SearchResultWithCandidates),
     });
-    vi.mocked(getActiveAdapters).mockResolvedValue([spotifyAdapter]);
+    vi.mocked(getActiveAdapters).mockResolvedValue([tidalAdapter]);
 
     const result = await resolveTextSearchWithDisambiguation(
       "title: foo",
@@ -592,21 +610,45 @@ describe("resolveTextSearchWithDisambiguation", () => {
 
   it("diversifies disambiguation candidates by album before filling remaining slots", async () => {
     const tracks = [
-      createMockTrack({ sourceId: "a1", title: "Same Album 1", albumName: "Same Album", webUrl: "https://x/a1" }),
-      createMockTrack({ sourceId: "a2", title: "Same Album 2", albumName: "Same Album", webUrl: "https://x/a2" }),
-      createMockTrack({ sourceId: "b1", title: "Other Album", albumName: "Other Album", webUrl: "https://x/b1" }),
-      createMockTrack({ sourceId: "c1", title: "Third Album", albumName: "Third Album", webUrl: "https://x/c1" }),
+      createMockTrack({
+        sourceService: "tidal",
+        sourceId: "a1",
+        title: "Same Album 1",
+        albumName: "Same Album",
+        webUrl: "https://x/a1",
+      }),
+      createMockTrack({
+        sourceService: "tidal",
+        sourceId: "a2",
+        title: "Same Album 2",
+        albumName: "Same Album",
+        webUrl: "https://x/a2",
+      }),
+      createMockTrack({
+        sourceService: "tidal",
+        sourceId: "b1",
+        title: "Other Album",
+        albumName: "Other Album",
+        webUrl: "https://x/b1",
+      }),
+      createMockTrack({
+        sourceService: "tidal",
+        sourceId: "c1",
+        title: "Third Album",
+        albumName: "Third Album",
+        webUrl: "https://x/c1",
+      }),
     ];
     const candidates = tracks.map((track) => ({ track, confidence: 0.6 }));
 
-    const spotifyAdapter = createMockAdapter({
-      id: "spotify",
+    const tidalAdapter = createMockAdapter({
+      id: "tidal",
       searchTrackWithCandidates: vi.fn().mockResolvedValue({
         bestMatch: { found: true, track: tracks[0], confidence: 0.6, matchMethod: "search" },
         candidates,
       } satisfies SearchResultWithCandidates),
     });
-    vi.mocked(getActiveAdapters).mockResolvedValue([spotifyAdapter]);
+    vi.mocked(getActiveAdapters).mockResolvedValue([tidalAdapter]);
 
     const result = await resolveTextSearchWithDisambiguation("title: foo", { title: "foo", artist: "" }, 3);
 
@@ -1146,9 +1188,9 @@ describe("resolveQuery: error handling", () => {
   });
 
   it("reports a search without result when text search finds nothing on any adapter", async () => {
-    const spotifyAdapter = createMockAdapter({
-      id: "spotify",
-      displayName: "Spotify",
+    const tidalAdapter = createMockAdapter({
+      id: "tidal",
+      displayName: "Tidal",
       searchTrack: vi.fn().mockResolvedValue({
         found: false,
         confidence: 0,
@@ -1156,7 +1198,7 @@ describe("resolveQuery: error handling", () => {
       }),
     });
 
-    vi.mocked(getActiveAdapters).mockResolvedValue([spotifyAdapter]);
+    vi.mocked(getActiveAdapters).mockResolvedValue([tidalAdapter]);
 
     await expect(resolveQuery("totally nonexistent track xyz")).rejects.toThrow(ResolveError);
 
@@ -1168,25 +1210,25 @@ describe("resolveQuery: error handling", () => {
   });
 
   it("reports an outage, not a missing track, when every service failed the text search", async () => {
-    const spotifyAdapter = createMockAdapter({
-      id: "spotify",
-      searchTrack: vi.fn().mockRejectedValue(new Error("Spotify rate-limited (429)")),
+    const tidalAdapter = createMockAdapter({
+      id: "tidal",
+      searchTrack: vi.fn().mockRejectedValue(new Error("Tidal rate-limited (429)")),
     });
     const deezerAdapter = createMockAdapter({
       id: "deezer",
       searchTrack: vi.fn().mockRejectedValue(new Error("Deezer failed: 503")),
     });
-    vi.mocked(getActiveAdapters).mockResolvedValue([spotifyAdapter, deezerAdapter]);
+    vi.mocked(getActiveAdapters).mockResolvedValue([tidalAdapter, deezerAdapter]);
 
     await expect(resolveQuery("Bohemian Rhapsody Queen")).rejects.toMatchObject({ code: "ALL_DOWN" });
   });
 
   it("reports an outage when every service failed the disambiguation search", async () => {
-    const spotifyAdapter = createMockAdapter({
-      id: "spotify",
-      searchTrackWithCandidates: vi.fn().mockRejectedValue(new Error("Spotify failed: 500")),
+    const tidalAdapter = createMockAdapter({
+      id: "tidal",
+      searchTrackWithCandidates: vi.fn().mockRejectedValue(new Error("Tidal failed: 500")),
     });
-    vi.mocked(getActiveAdapters).mockResolvedValue([spotifyAdapter]);
+    vi.mocked(getActiveAdapters).mockResolvedValue([tidalAdapter]);
 
     await expect(resolveTextSearchWithDisambiguation("Bohemian Rhapsody")).rejects.toMatchObject({
       code: "ALL_DOWN",
@@ -1196,10 +1238,10 @@ describe("resolveQuery: error handling", () => {
   it("should continue to next adapter when one throws during text search", async () => {
     const track = createMockTrack({ sourceService: "deezer", sourceId: "dz1" });
 
-    const spotifyAdapter = createMockAdapter({
-      id: "spotify",
-      displayName: "Spotify",
-      searchTrack: vi.fn().mockRejectedValue(new Error("Spotify auth failed")),
+    const tidalAdapter = createMockAdapter({
+      id: "tidal",
+      displayName: "Tidal",
+      searchTrack: vi.fn().mockRejectedValue(new Error("Tidal auth failed")),
     });
 
     const deezerAdapter = createMockAdapter({
@@ -1213,7 +1255,7 @@ describe("resolveQuery: error handling", () => {
       }),
     });
 
-    vi.mocked(getActiveAdapters).mockResolvedValue([spotifyAdapter, deezerAdapter]);
+    vi.mocked(getActiveAdapters).mockResolvedValue([tidalAdapter, deezerAdapter]);
 
     const result = await resolveQuery("Bohemian Rhapsody Queen");
 
@@ -1355,14 +1397,16 @@ describe("resolveSelectedCandidate", () => {
   ])("retains confirmed %s evidence when a second search would fail", async (entry) => {
     const original = await createMockVideoAdapter().getTrack("ImX2w6Ufj4w");
     const selected = createMockTrack({
+      sourceService: "tidal",
       title: "Hurt People",
       artists: ["DARKK"],
       isrc: "DEZC62699545",
-      sourceId: "2Ii7mUmPen9cMZPDdFjjPW",
-      webUrl: "https://open.spotify.com/track/2Ii7mUmPen9cMZPDdFjjPW",
+      sourceId: "123456",
+      webUrl: "https://tidal.com/browse/track/123456",
     });
     const match: MatchResult = { found: true, track: selected, confidence: 0.95, matchMethod: "search" };
     const source = createMockAdapter({
+      id: "tidal",
       detectUrl: vi.fn(() => selected.sourceId),
       getTrack: vi.fn().mockResolvedValue(selected),
       searchTrack: vi.fn().mockRejectedValue(new Error("A redundant search failed")),
@@ -1387,14 +1431,14 @@ describe("resolveSelectedCandidate", () => {
 
     const result =
       entry === "selected"
-        ? await resolveSelectedCandidate("spotify:2Ii7mUmPen9cMZPDdFjjPW")
+        ? await resolveSelectedCandidate("tidal:123456")
         : entry === "url"
           ? await resolveQuery(selected.webUrl)
           : (await resolveTextSearchWithDisambiguation("Darkk")).result;
 
     expect(result?.links).toContainEqual(
       expect.objectContaining({
-        service: "spotify",
+        service: "tidal",
         url: selected.webUrl,
         confidence: entry === "selected" || entry === "url" ? 1 : 0.95,
       }),
@@ -1485,6 +1529,13 @@ describe("resolveSelectedCandidate", () => {
     const spotifyLink = result.links.find((l) => l.service === "spotify");
     expect(spotifyLink).toBeDefined();
     expect(spotifyLink?.confidence).toBe(1.0);
+  });
+
+  it("rejects malformed legacy Spotify ids before an adapter request", async () => {
+    const spotify = createMockAdapter();
+    vi.mocked(getActiveAdapters).mockResolvedValue([spotify]);
+    await expect(resolveSelectedCandidate("spotify:track:abc")).rejects.toMatchObject({ code: "INVALID_URL" });
+    expect(spotify.getTrack).not.toHaveBeenCalled();
   });
 
   it("should throw INVALID_URL for malformed candidate ID", async () => {
@@ -2116,6 +2167,23 @@ describe("resolveQuery: artwork", () => {
     }
   });
 
+  it("never refreshes an existing Spotify link for a missing cover", async () => {
+    const spotify = createMockAdapter({ detectUrl: vi.fn(() => "track123") });
+    const track = createMockTrack({ artworkUrl: undefined });
+    vi.mocked(getActiveAdapters).mockResolvedValue([spotify]);
+    vi.mocked(mockRepo.findTrackByUrl).mockResolvedValue({
+      trackId: "tid1",
+      shortId: "cached",
+      updatedAt: Date.now(),
+      track,
+      links: [{ service: "spotify", url: track.webUrl, confidence: 1, matchMethod: "source" }],
+    });
+    const result = await resolveQuery(track.webUrl);
+    expect(result.links[0].url).toBe(track.webUrl);
+    expect(spotify.getTrack).not.toHaveBeenCalled();
+    expect(spotify.findByIsrc).not.toHaveBeenCalled();
+  });
+
   it("recovers a cover from an already linked recording without waiting for preview expiry", async () => {
     const source = createMockVideoAdapter();
     const track = await source.getTrack("ImX2w6Ufj4w");
@@ -2158,7 +2226,7 @@ describe("resolveQuery: artwork", () => {
   });
 
   it.each([
-    ["https://i.ytimg.com/vi/ImX2w6Ufj4w/maxresdefault.jpg", "https://i.scdn.co/image/recording-cover"],
+    ["https://i.ytimg.com/vi/ImX2w6Ufj4w/maxresdefault.jpg", "https://example.test/recording-cover"],
     [
       "https://cdn-images.dzcdn.net/images/cover/existing/1000x1000.jpg",
       "https://cdn-images.dzcdn.net/images/cover/existing/1000x1000.jpg",
@@ -2169,12 +2237,12 @@ describe("resolveQuery: artwork", () => {
       "tid1",
       Promise.resolve([
         {
-          service: "spotify",
-          displayName: "Spotify",
+          service: "tidal",
+          displayName: "Tidal",
           confidence: 0.85,
           matchMethod: "search",
-          url: "https://open.spotify.com/track/2Ii7mUmPen9cMZPDdFjjPW",
-          artworkUrl: "https://i.scdn.co/image/recording-cover",
+          url: "https://tidal.com/browse/track/123456",
+          artworkUrl: "https://example.test/recording-cover",
         },
       ]),
     );
@@ -2188,27 +2256,28 @@ describe("resolveQuery: artwork", () => {
   it("uses catalogue artwork instead of a source video thumbnail", async () => {
     const source = createMockVideoAdapter();
     const catalogue = createMockAdapter({
-      id: "spotify",
+      id: "tidal",
       searchTrack: vi.fn().mockResolvedValue({
         found: true,
         confidence: 0.85,
         matchMethod: "search",
         track: createMockTrack({
-          sourceId: "2Ii7mUmPen9cMZPDdFjjPW",
+          sourceService: "tidal",
+          sourceId: "123456",
           title: "Hurt People",
           artists: ["DARKK"],
           albumName: undefined,
           isrc: "DEZC62699545",
           durationMs: 201000,
-          webUrl: "https://open.spotify.com/track/2Ii7mUmPen9cMZPDdFjjPW",
-          artworkUrl: "https://i.scdn.co/image/recording-cover",
+          webUrl: "https://tidal.com/browse/track/123456",
+          artworkUrl: "https://example.test/recording-cover",
         }),
       }),
     });
     vi.mocked(getActiveAdapters).mockResolvedValue([source, catalogue]);
     vi.mocked(identifyService).mockResolvedValue(source);
     const result = await resolveQuery("https://www.youtube.com/watch?v=ImX2w6Ufj4w");
-    expect(result.sourceTrack.artworkUrl).toBe("https://i.scdn.co/image/recording-cover");
+    expect(result.sourceTrack.artworkUrl).toBe("https://example.test/recording-cover");
   });
 
   it("keeps no recording cover when only a source video thumbnail exists", async () => {
@@ -2243,17 +2312,25 @@ describe("resolveQuery: artwork", () => {
     return appleAdapter;
   }
 
-  it("replaces an Apple source's cover with the one Spotify returned for its link", async () => {
+  it("keeps an ISRC-matched Spotify link without importing any metadata", async () => {
     const appleAdapter = appleSource();
     const spotifyAdapter = createMockAdapter({
       id: "spotify",
-      findByIsrc: vi.fn().mockResolvedValue(createMockTrack({ artworkUrl: SPOTIFY_COVER })),
+      findByIsrc: vi
+        .fn()
+        .mockResolvedValue(createMockTrack({ artworkUrl: SPOTIFY_COVER, previewUrl: "https://example.test/song.mp3" })),
     });
     vi.mocked(getActiveAdapters).mockResolvedValue([appleAdapter, spotifyAdapter]);
 
     const result = await resolveQuery(APPLE_URL);
 
-    expect(result.sourceTrack.artworkUrl).toBe(SPOTIFY_COVER);
+    expect(result.sourceTrack.artworkUrl).toBeUndefined();
+    expect(result.sourceTrack.previewUrl).toBeUndefined();
+    const spotify = result.links.find((link) => link.service === "spotify");
+    expect(spotify?.matchMethod).toBe("isrc");
+    expect(spotify?.isrc).toBeUndefined();
+    expect(spotify?.previewUrl).toBeUndefined();
+    expect(spotify?.artworkUrl).toBeUndefined();
     expect(spotifyAdapter.findByIsrc).toHaveBeenCalledTimes(1);
   });
 
@@ -2320,15 +2397,15 @@ describe("resolveQuery: artwork", () => {
         matchMethod: "search",
       } satisfies MatchResult),
     });
-    const spotifyAdapter = createMockAdapter({
-      id: "spotify",
-      findByIsrc: vi.fn().mockResolvedValue(createMockTrack({ artworkUrl: SPOTIFY_COVER })),
+    const deezerAdapter = createMockAdapter({
+      id: "deezer",
+      findByIsrc: vi.fn().mockResolvedValue(createMockTrack({ sourceService: "deezer", artworkUrl: DEEZER_COVER })),
     });
-    vi.mocked(getActiveAdapters).mockResolvedValue([appleAdapter, spotifyAdapter]);
+    vi.mocked(getActiveAdapters).mockResolvedValue([appleAdapter, deezerAdapter]);
 
     const result = await resolveQuery("Bohemian Rhapsody Queen");
 
     expect(result.sourceTrack.sourceService).toBe("apple-music");
-    expect(result.sourceTrack.artworkUrl).toBe(SPOTIFY_COVER);
+    expect(result.sourceTrack.artworkUrl).toBe(DEEZER_COVER);
   });
 });

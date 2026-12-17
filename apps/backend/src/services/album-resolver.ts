@@ -91,6 +91,7 @@ import { confidenceForMethod } from "./confidence.js";
 import { IDENTIFIER_MATCH_CONFIDENCE } from "./constants.js";
 import { collectAlbumExternalIds } from "./external-ids.js";
 import { findInactiveServiceFor, getActiveAdapters } from "./index.js";
+import { getDiscoveryAdapters } from "./plugins/discovery.js";
 import { findAdapterForUrl, sourceLink } from "./resolved-links.js";
 import { serviceLinkLookup } from "./service-link-lookup.js";
 import type { ExternalIdRecord, NormalizedAlbum, ServiceAdapter, ServiceId } from "./types.js";
@@ -110,8 +111,7 @@ export interface ResolvedAlbumLink {
   artworkUrl?: string;
   /**
    * Record label from the resolved album. Drives the `label` backfill
-   * when the source adapter does not return one (e.g. Spotify after the
-   * Feb-2026 removal of `album.label`).
+   * when the source adapter does not return one.
    */
   label?: string;
   /**
@@ -223,15 +223,13 @@ export async function resolveAlbumUrl(inputUrl: string): Promise<AlbumResolution
   // 5. Resolve on all other services in parallel
   const links = await resolveAlbumAcrossServices(sourceAlbum, sourceAdapter);
 
-  // 6. Keep a cover that is not Apple's. Tidal's API v2 and the Apple Music
-  // adapter return none, so their albums borrow one from another service.
+  // 6. Keep a permitted cover. Spotify URLs borrow artwork from another match.
   sourceAlbum = {
     ...sourceAlbum,
     artworkUrl: pickRecordingArtworkUrl(sourceAlbum.artworkUrl, links, sourceAlbum.sourceService),
   };
 
-  // 6b. Same idea for label: Spotify removed `album.label` in Feb 2026,
-  // and not every adapter returns one. Borrow from Deezer first
+  // 6b. Same idea for label: Spotify supplies only matching evidence. Borrow from Deezer first
   // (keyless, broad), Apple Music second.
   if (!sourceAlbum.label) {
     const label = pickLabelFromLinks(links);
@@ -261,7 +259,7 @@ export async function resolveAlbumUrl(inputUrl: string): Promise<AlbumResolution
  * @throws `ResolveError("TRACK_NOT_FOUND")` if no adapter finds a matching album
  */
 export async function resolveAlbumTextSearch(query: string): Promise<AlbumResolutionResult> {
-  const active = await getActiveAdapters();
+  const active = await getDiscoveryAdapters();
   const searchAdapters = active.filter(
     (a) => Boolean(a.albumCapabilities?.supportsAlbumSearch) && Boolean(a.searchAlbum),
   );

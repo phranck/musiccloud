@@ -7,10 +7,10 @@
 // which the public API serves as their own section. A trivial mapper
 // translates CanonicalArtist -> ArtistProfile at the edge.
 
-import type { ArtistTopTrack } from "@musiccloud/shared";
+import type { ArtistTopTrack, CommercialArtistProfileProvider } from "@musiccloud/shared";
 
 /** A source an artist partial can come from. */
-export type ArtistSource = "spotify" | "deezer" | "musicbrainz" | "wikipedia";
+export type ArtistSource = CommercialArtistProfileProvider;
 
 /**
  * Everything the composition knows about one artist, each field taken from the

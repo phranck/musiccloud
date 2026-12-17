@@ -17,7 +17,7 @@ vi.mock("../services/index.js", () => ({
   filterDisabledLinks: vi.fn(async <T>(links: T[]) => links),
 }));
 
-const { resolveArtistUrl } = await import("../services/artist-resolver.js");
+const { resolveArtistUrl, resolveArtistTextSearch } = await import("../services/artist-resolver.js");
 const { getActiveAdapters } = await import("../services/index.js");
 
 const APPLE_PICTURE = "https://is1-ssl.mzstatic.com/image/thumb/AMCArtistImages/v4/aa/bb/cc/640x640bb.jpg";
@@ -75,16 +75,24 @@ describe("ArtistResolver: Apple pictures", () => {
     mockRepo.findArtistByName.mockResolvedValue(null);
   });
 
-  it("replaces an Apple artist's picture with Spotify's, ahead of Deezer's", async () => {
-    vi.mocked(getActiveAdapters).mockResolvedValue([
-      appleSource(),
-      artistAdapter("deezer", DEEZER_PICTURE),
-      artistAdapter("spotify", SPOTIFY_PICTURE),
-    ]);
+  it("skips Spotify as an artist discovery source", async () => {
+    const spotify = artistAdapter("spotify", SPOTIFY_PICTURE);
+    vi.mocked(getActiveAdapters).mockResolvedValue([spotify]);
+    await expect(resolveArtistTextSearch("Radiohead")).rejects.toThrow();
+    expect(spotify.searchArtist).not.toHaveBeenCalled();
+  });
+
+  it("keeps the Spotify destination without borrowing its image or fetching genres", async () => {
+    const spotify = { ...artistAdapter("spotify", SPOTIFY_PICTURE), getArtist: vi.fn() };
+    vi.mocked(getActiveAdapters).mockResolvedValue([appleSource(), artistAdapter("deezer", DEEZER_PICTURE), spotify]);
 
     const result = await resolveArtistUrl(APPLE_ARTIST_URL);
 
-    expect(result.sourceArtist.imageUrl).toBe(SPOTIFY_PICTURE);
+    expect(result.sourceArtist.imageUrl).toBe(DEEZER_PICTURE);
+    const link = result.links.find((link) => link.service === "spotify");
+    expect(link?.externalId).toBe("spotify-657515");
+    expect(link?.imageUrl).toBeUndefined();
+    expect(spotify.getArtist).not.toHaveBeenCalled();
   });
 
   it("keeps no picture for an Apple artist when no other service has one", async () => {
