@@ -84,8 +84,10 @@ export const onRequest = defineMiddleware(async (context, next) => {
 
 /**
  * Whether a request may render the layout, and so needs the design tokens.
- * The site's API routes and Astro's server islands never do.
+ * API routes, generated social images and server islands never do.
  */
 function rendersLayout(pathname: string): boolean {
-  return !pathname.startsWith("/api/") && !pathname.startsWith("/_server-islands/");
+  return (
+    !pathname.startsWith("/api/") && !pathname.startsWith("/og/share/") && !pathname.startsWith("/_server-islands/")
+  );
 }

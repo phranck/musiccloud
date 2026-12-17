@@ -84,6 +84,13 @@ describe("site middleware", () => {
     expect(response.headers.get("content-security-policy-report-only")).toContain("script-src 'self'");
   });
 
+  it("skips layout data and share accounting for image requests", async () => {
+    const info = vi.spyOn(console, "info").mockImplementation(() => {});
+    await request("/og/share/qU0qKD8J.jpg", { "content-type": "image/jpeg" });
+    expect(mocks.fetchDesignTokens).not.toHaveBeenCalled();
+    expect(info).not.toHaveBeenCalled();
+  });
+
   it("logs correlated share SSR timings without public timing headers", async () => {
     const infoSpy = vi.spyOn(console, "info").mockImplementation(() => {});
 

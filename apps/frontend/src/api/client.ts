@@ -17,6 +17,7 @@ import {
   parseDesignTokens,
   type SharePageResponse,
   type SupportPromptPayload,
+  socialPreviewPath,
 } from "@musiccloud/shared";
 import { errorCauseName, logIncident } from "./incident-log";
 
@@ -187,6 +188,15 @@ export async function fetchCcDownload(
     ...(clientIp ? { "X-Forwarded-For": clientIp } : {}),
   };
   return forwardToBackend(backendUrl(ENDPOINTS.v1.ccDownload(jamendoId, format)), { headers });
+}
+
+/** Request the social JPEG by share code. A cold render may need to download the cover first. */
+export async function fetchSocialPreview(shortId: string, clientIp?: string): Promise<Response> {
+  return forwardToBackend(
+    backendUrl(socialPreviewPath(shortId)),
+    { headers: internalHeaders(forwardedForExtra(clientIp)) },
+    10000,
+  );
 }
 
 /** Fetch share page data (track or album) by shortId from the backend. */

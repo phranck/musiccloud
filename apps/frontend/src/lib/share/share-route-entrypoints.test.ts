@@ -24,6 +24,15 @@ describe("share route error entrypoints", () => {
     expect(routeSource).toContain("canonicalUrl={contentPageUrl ?? og?.url}");
   });
 
+  it("uses the same generated artwork, dimensions and description across preview formats", () => {
+    expect(routeSource).toContain('property="og:image" content={og.image}');
+    expect(routeSource).toContain('name="twitter:image" content={og.image}');
+    expect(routeSource).toContain('property="og:image:width" content={String(SOCIAL_PREVIEW.width)}');
+    expect(routeSource).toContain('property="og:image:height" content={String(SOCIAL_PREVIEW.height)}');
+    expect(routeSource).toContain('property="og:image:alt" content={previewAlt}');
+    expect(routeSource).toContain('name="twitter:image:alt" content={previewAlt}');
+  });
+
   it("preserves the fullscreen content entrance animation", () => {
     expect(routeSource).toMatch(
       /contentPage\.displayMode === "fullscreen"[\s\S]*?<main[^>]*class="[^"]*animate-slide-up/,

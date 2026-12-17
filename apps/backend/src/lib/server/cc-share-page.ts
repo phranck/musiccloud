@@ -31,6 +31,7 @@ import {
   type OgMeta,
   Service,
   type ServiceId,
+  socialPreviewPath,
 } from "@musiccloud/shared";
 import { getCcRepository, getRepository } from "../../db/index.js";
 import {
@@ -108,7 +109,6 @@ export async function loadCcByShortId(shortId: string, origin?: string): Promise
           title: track.title,
           artist: track.artistName,
           album: track.albumName,
-          albumArtUrl: track.artworkUrl ?? "",
           shortId,
           availablePlatforms: jamendoPlatforms(track.shareUrl),
           origin,
@@ -132,7 +132,6 @@ export async function loadCcByShortId(shortId: string, origin?: string): Promise
           artist: album.artistName,
           totalTracks: tracks.length,
           releaseDate: album.releaseDate,
-          albumArtUrl: album.artworkUrl ?? "",
           shortId,
           availablePlatforms: jamendoPlatforms(album.shareUrl),
           origin,
@@ -152,7 +151,7 @@ export async function loadCcByShortId(shortId: string, origin?: string): Promise
       const og: OgMeta = {
         title: `${artist.name} - musiccloud`,
         description: `Listen to ${artist.name} on musiccloud`,
-        image: artist.imageUrl ?? `${origin ?? getPublicOrigin()}/og/default.jpg`,
+        image: (origin ?? getPublicOrigin()) + socialPreviewPath(shortId),
         url: shortUrl,
       };
       return { type: "cc-artist", og, shortUrl, artist: apiArtist, artistInfo };

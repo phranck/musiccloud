@@ -61,6 +61,7 @@ import { loadCcByShortId } from "../lib/server/cc-share-page.js";
 import { loadAlbumByShortId, loadArtistByShortId, loadByShortId } from "../lib/server/share-page.js";
 import { buildCodeSamples } from "../schemas/openapi-code-samples.js";
 import { readCachedAlbumVinylLayout } from "../services/track-vinyl-layout.js";
+import socialPreviewRoutes from "./social-preview.js";
 
 type ShareEntity = "track" | "album" | "artist" | "cc";
 
@@ -79,6 +80,11 @@ function elapsedMs(startedAt: number): number {
 }
 
 export default async function shareRoutes(app: FastifyInstance) {
+  await app.register(socialPreviewRoutes);
+  await app.register(sharePageRoutes);
+}
+
+async function sharePageRoutes(app: FastifyInstance) {
   app.addHook("onRequest", async (request) => {
     shareRequestTimings.set(request, {
       startedAt: performance.now(),

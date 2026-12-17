@@ -6,7 +6,6 @@ describe("generateOGMeta", () => {
   const baseInput = {
     title: "Bohemian Rhapsody",
     artist: "Queen",
-    albumArtUrl: "https://img.example.com/art.jpg",
     shortId: "abc12",
     availablePlatforms: ["spotify", "apple-music", "youtube"] as ServiceId[],
   };
@@ -73,17 +72,9 @@ describe("generateOGMeta", () => {
     expect(og.ogDescription).not.toContain("A Very Long Album");
   });
 
-  it("should use album art URL as og:image", () => {
+  it("publishes the share's landscape image even without artwork", () => {
     const og = generateOGMeta(baseInput);
-    expect(og.ogImageUrl).toBe("https://img.example.com/art.jpg");
-  });
-
-  it("should use the absolute default image when no album art", () => {
-    const og = generateOGMeta({
-      ...baseInput,
-      albumArtUrl: "",
-    });
-    expect(og.ogImageUrl).toBe("https://musiccloud.io/og/default.jpg");
+    expect(og.ogImageUrl).toBe("https://musiccloud.io/og/share/abc12.jpg");
   });
 
   it("should set og:url with shortId", () => {
@@ -97,6 +88,7 @@ describe("generateOGMeta", () => {
       origin: "http://localhost:4321",
     });
     expect(og.ogUrl).toBe("http://localhost:4321/abc12");
+    expect(og.ogImageUrl).toBe("http://localhost:4321/og/share/abc12.jpg");
   });
 
   it("should set twitter:card to summary_large_image", () => {

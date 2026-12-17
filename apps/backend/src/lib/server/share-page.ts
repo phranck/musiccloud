@@ -1,4 +1,4 @@
-import { isValidServiceId, type ServiceId, type VinylLayout } from "@musiccloud/shared";
+import { isValidServiceId, type ServiceId, socialPreviewPath, type VinylLayout } from "@musiccloud/shared";
 import { getRepository } from "../../db/index.js";
 import type { ArtistCredit } from "../../db/repository.js";
 import { pickRecordingArtworkUrl } from "../../services/artwork.js";
@@ -165,8 +165,6 @@ export async function loadAlbumByShortId(
     artist: data.artistDisplay,
     totalTracks: album.totalTracks ?? undefined,
     releaseDate: album.releaseDate ?? undefined,
-    // Empty string lets generateAlbumOGMeta apply its absolute default-image fallback.
-    albumArtUrl: album.artworkUrl ?? "",
     shortId: data.shortId,
     availablePlatforms,
     origin,
@@ -215,7 +213,7 @@ export async function loadArtistByShortId(
     ogTitle: `${data.artist.name} - musiccloud`,
     ogDescription: `Listen to ${data.artist.name} on ${availablePlatforms.length} platforms`,
     // Absolute URL: og:image must be absolute (crawler previews + `format: uri`).
-    ogImageUrl: data.artist.imageUrl ?? `${baseUrl}/og/default.jpg`,
+    ogImageUrl: baseUrl + socialPreviewPath(shortId),
     ogUrl: `${baseUrl}/${shortId}`,
     twitterCard: "summary_large_image",
   };
@@ -258,8 +256,6 @@ function enrichWithOGMeta(
     title: data.track.title,
     artist: data.artistDisplay,
     album: data.track.albumName ?? undefined,
-    // Empty string lets generateOGMeta apply its absolute default-image fallback.
-    albumArtUrl: track.artworkUrl ?? "",
     shortId,
     availablePlatforms,
     origin,
