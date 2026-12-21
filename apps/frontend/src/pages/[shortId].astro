@@ -17,6 +17,7 @@ import { MD_FULLSCREEN } from "@/components/layout/overlayContentProseClassMaps"
 import { PageOverlayIsland } from "@/components/layout/PageOverlayIsland";
 import { SegmentedPageFullscreen } from "@/components/layout/SegmentedPageFullscreen";
 import { MarkdownHtml } from "@/components/markdown/MarkdownHtml";
+import { SUPPORT_PAGE_PATH } from "@/components/navigation/SupportHeaderLink";
 import SocialMeta from "@/components/seo/SocialMeta.astro";
 import { CcSharePageShell } from "@/components/share/CcSharePageShell";
 import { ShareErrorShell } from "@/components/share/ShareErrorShell";
@@ -204,7 +205,12 @@ const exampleShortId = overlayMode ? ((await fetchRandomExample(clientIp))?.shor
         sideways by the overhang. Clipping at the viewport edge, rather than at
         the column, keeps the shadows whole on a wide screen. */}
     {contentPage && contentPage.displayMode === "fullscreen" && (
-      <div class="flex-1 flex flex-col w-full overflow-x-clip">
+      <div class:list={[
+        "flex-1 flex flex-col w-full overflow-x-clip",
+        // Resolve the scaled token on the parent before overriding it on the page.
+        `/${contentPage.slug}` === SUPPORT_PAGE_PATH &&
+          "max-sm:[--mc-support-radius:calc(var(--mc-card-radius)*0.75)] max-sm:[&>main]:[--mc-card-radius:var(--mc-support-radius)]",
+      ]}>
       {/* The text column is `max-w-page` (810px, lmaa.space's measure); the
           column's padding stands outside it, so the cap is the measure plus
           `sm:px-6` on both sides. The title takes lmaa's 40.5px and 24.3px
