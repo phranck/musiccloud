@@ -41,9 +41,6 @@ export const SUPPORT_SMALL_PRINT_CLASS = "text-sm";
  */
 export const SUPPORT_BUTTON_SIZE_CLASS = "h-[var(--mc-support-step-9)] px-[var(--mc-support-step-4)] py-0";
 
-/**
- * A tab of the ladder's switch, as lmaa.space sets its tabs: 36px high (`h-9`)
- * with 18px on either side (`--mc-support-step-4`). The caption keeps the
- * size the site's button text level gives it, 15px.
- */
-export const SUPPORT_TAB_CELL_CLASS = "h-9 py-0 px-[var(--mc-support-step-4)]";
+/** Keep the desktop inset and let longer labels wrap on narrow screens. */
+export const SUPPORT_TAB_CELL_CLASS =
+  "min-h-9 whitespace-normal py-0 px-[var(--mc-support-step-1-5)] sm:px-[var(--mc-support-step-4)]";

@@ -228,7 +228,7 @@ export function SupportLadder({ config }: SupportLadderProps) {
           {intervalText && (
             <LadderRichText
               html={intervalText}
-              className={cn("mc-sky-text min-w-0 flex-1", SUPPORT_TEXT_CLASS)}
+              className={cn("mc-sky-text min-w-0 flex-[1_1_var(--mc-support-column-min)]", SUPPORT_TEXT_CLASS)}
               inset={cardTextInset}
             />
           )}
