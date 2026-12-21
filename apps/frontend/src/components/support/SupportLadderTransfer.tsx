@@ -165,7 +165,7 @@ export function TransferCard({
             <GiroCode payload={payload} style={qr} label={text.qrAlt} />
           </div>
         )}
-        <div className="flex min-w-[var(--mc-support-column-min)] flex-1 flex-col">
+        <div className="flex min-w-0 flex-[1_1_var(--mc-support-column-min)] flex-col">
           <dl className="grid grid-cols-[auto_1fr] content-start gap-x-[var(--mc-support-step-6)] gap-y-[var(--mc-support-step-0-5)] text-lg leading-[1.35]">
             {lines.map((line) => (
               <div key={line.label} className="contents">
